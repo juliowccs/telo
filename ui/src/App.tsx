@@ -32,10 +32,7 @@ import { PillFilter } from './components/PillFilter'
 import { ProductDetailView } from './components/ProductDetailView'
 import { RuleGroupModal } from './components/RuleGroupModal'
 import { Toggle } from './components/Toggle'
-import {
-  discountPercent,
-  formatBRL,
-} from './mockData'
+import { discountPercent, formatBRL } from './utils'
 import type { AppSettings, LogEntry, NavTab, PromoItem, RuleGroup } from './types'
 
 const EMPTY_SETTINGS: AppSettings = {
@@ -108,6 +105,20 @@ export default function App() {
   const [logSearch, setLogSearch] = useState('')
   const [showApiHash, setShowApiHash] = useState(false)
 
+  // Telegram auth state
+  const [tgAuthorized, setTgAuthorized] = useState(false)
+  const [tgUser, setTgUser] = useState<string | null>(null)
+  const [tgPhone, setTgPhone] = useState('')
+  const [tgCode, setTgCode] = useState('')
+  const [tgPassword, setTgPassword] = useState('')
+  const [tgCodeSent, setTgCodeSent] = useState(false)
+  const [tgNeedsPassword, setTgNeedsPassword] = useState(false)
+  const [tgBusy, setTgBusy] = useState(false)
+
+  // Update check state
+  const [updateMsg, setUpdateMsg] = useState<string | null>(null)
+  const [updateUrl, setUpdateUrl] = useState<string | null>(null)
+
   // Rule group modal
   const [modalOpen, setModalOpen] = useState(false)
   const [editingRule, setEditingRule] = useState<RuleGroup | null>(null)
@@ -130,12 +141,35 @@ export default function App() {
 
   useEffect(() => {
     let active = true
-    async function loadInitialData() {
+
+    function mapPromos(rows: unknown): PromoItem[] {
+      const todayStr = new Date().toISOString().slice(0, 10)
+      return (Array.isArray(rows) ? rows : []).map((row: Record<string, unknown>) => {
+        const rawText = String(row.text ?? '')
+        const firstLine = rawText.split('\n')[0]?.trim() || 'Promoção'
+        const createdAt = String(row.created_at ?? '')
+        const isToday = createdAt.startsWith(todayStr)
+        return {
+          id: Number(row.id),
+          title: firstLine.slice(0, 120),
+          channel: String(row.chat_title ?? ''),
+          price: row.price != null ? Number(row.price) : null,
+          oldPrice: null,
+          keyword: String(row.matched_keywords ?? '').split(',')[0]?.trim() || '',
+          url: String(row.url ?? ''),
+          timestamp: createdAt,
+          isToday,
+          notified: true,
+        }
+      })
+    }
+
+    async function pollLive() {
       try {
-        const [statusRes, promosRes, configRes] = await Promise.all([
+        const [statusRes, promosRes, logsRes] = await Promise.all([
           fetch('/api/status'),
           fetch('/api/promos?limit=100'),
-          fetch('/api/config'),
+          fetch('/api/logs'),
         ])
         if (!active) return
         if (statusRes.ok) {
@@ -143,27 +177,34 @@ export default function App() {
           setRunning(Boolean(status.monitor_running))
         }
         if (promosRes.ok) {
-          const rows = await promosRes.json()
-          const todayStr = new Date().toISOString().slice(0, 10)
-          const mapped: PromoItem[] = (Array.isArray(rows) ? rows : []).map((row) => {
-            const rawText = String(row.text ?? '')
-            const firstLine = rawText.split('\n')[0]?.trim() || 'Promoção'
-            const createdAt = String(row.created_at ?? '')
-            const isToday = createdAt.startsWith(todayStr)
-            return {
-              id: Number(row.id),
-              title: firstLine.slice(0, 120),
-              channel: String(row.chat_title ?? ''),
-              price: row.price != null ? Number(row.price) : null,
-              oldPrice: null,
-              keyword: String(row.matched_keywords ?? '').split(',')[0]?.trim() || '',
-              url: String(row.url ?? ''),
-              timestamp: createdAt,
-              isToday,
-              notified: true,
-            }
-          })
-          setPromos(mapped)
+          setPromos(mapPromos(await promosRes.json()))
+        }
+        if (logsRes.ok) {
+          const logRows = await logsRes.json()
+          if (Array.isArray(logRows)) setLogs(logRows)
+        }
+      } catch {
+        // Ignore polling errors in standalone UI dev mode
+      }
+    }
+
+    async function loadInitialData() {
+      try {
+        const [statusRes, promosRes, configRes, rulesRes, logsRes, tgRes] = await Promise.all([
+          fetch('/api/status'),
+          fetch('/api/promos?limit=100'),
+          fetch('/api/config'),
+          fetch('/api/rules'),
+          fetch('/api/logs'),
+          fetch('/api/telegram/status'),
+        ])
+        if (!active) return
+        if (statusRes.ok) {
+          const status = await statusRes.json()
+          setRunning(Boolean(status.monitor_running))
+        }
+        if (promosRes.ok) {
+          setPromos(mapPromos(await promosRes.json()))
         }
         if (configRes.ok) {
           const cfg = await configRes.json()
@@ -172,17 +213,36 @@ export default function App() {
             apiId: cfg.TELEGRAM_API_ID ?? '',
             apiHash: cfg.TELEGRAM_API_HASH ?? '',
             ntfyTopic: cfg.NTFY_TOPIC ?? '',
+            ntfyServer: cfg.NTFY_SERVER || 'https://ntfy.sh',
             telegramFolder: cfg.TELEGRAM_FOLDER ?? '',
             allowedChats: cfg.ALLOWED_CHATS ?? '',
+            autoStart: cfg.AUTO_START === 'true',
+            minimizeToTray: cfg.MINIMIZE_TO_TRAY !== 'false',
           }))
+        }
+        if (rulesRes.ok) {
+          const loadedRules = await rulesRes.json()
+          if (Array.isArray(loadedRules)) setRules(loadedRules)
+        }
+        if (logsRes.ok) {
+          const logRows = await logsRes.json()
+          if (Array.isArray(logRows)) setLogs(logRows)
+        }
+        if (tgRes.ok) {
+          const tg = await tgRes.json()
+          setTgAuthorized(Boolean(tg.authorized))
+          setTgUser(tg.user ?? null)
         }
       } catch {
         // Ignore fetch errors in standalone UI dev mode
       }
     }
+
     loadInitialData()
+    const timer = window.setInterval(pollLive, 5000)
     return () => {
       active = false
+      window.clearInterval(timer)
     }
   }, [])
 
@@ -223,8 +283,11 @@ export default function App() {
           TELEGRAM_API_ID: settings.apiId,
           TELEGRAM_API_HASH: settings.apiHash,
           NTFY_TOPIC: settings.ntfyTopic,
+          NTFY_SERVER: settings.ntfyServer,
           TELEGRAM_FOLDER: settings.telegramFolder,
           ALLOWED_CHATS: settings.allowedChats,
+          AUTO_START: String(settings.autoStart),
+          MINIMIZE_TO_TRAY: String(settings.minimizeToTray),
         }),
       })
       if (!res.ok) throw new Error('Falha ao salvar')
@@ -234,32 +297,206 @@ export default function App() {
     }
   }
 
-  function testNtfy() {
+  async function testNtfy() {
+    const topic = settings.ntfyTopic.trim()
+    if (!topic) {
+      notify('Informe o tópico ntfy antes de testar')
+      return
+    }
     const time = new Date().toLocaleTimeString('pt-BR')
-    setLogs((prev) => [
-      {
-        id: Date.now(),
-        time,
-        level: 'INFO',
-        message: `Ping de teste enviado para ntfy (${settings.ntfyTopic})`,
-      },
-      ...prev,
-    ])
-    notify('Notificação de teste enviada via ntfy')
+    try {
+      const res = await fetch('/api/ntfy/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          topic,
+          server: settings.ntfyServer.trim(),
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        throw new Error(data.error || `HTTP ${res.status}`)
+      }
+      setLogs((prev) => [
+        {
+          id: Date.now(),
+          time,
+          level: 'INFO',
+          message: `Ping de teste enviado para ntfy (${topic})`,
+        },
+        ...prev,
+      ])
+      notify('Notificação de teste enviada via ntfy')
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Erro desconhecido'
+      setLogs((prev) => [
+        {
+          id: Date.now(),
+          time,
+          level: 'ERROR',
+          message: `Falha ao testar ntfy (${topic}): ${msg}`,
+        },
+        ...prev,
+      ])
+      notify(`Falha ao testar ntfy: ${msg}`)
+    }
+  }
+
+  async function persistRules(next: RuleGroup[]) {
+    setRules(next)
+    try {
+      const res = await fetch('/api/rules', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(next),
+      })
+      if (!res.ok) throw new Error('Falha ao salvar regras')
+    } catch {
+      notify('Erro ao salvar regras no backend')
+    }
   }
 
   function toggleRule(id: string) {
-    setRules((prev) => prev.map((r) => (r.id === id ? { ...r, enabled: !r.enabled } : r)))
+    const next = rules.map((r) => (r.id === id ? { ...r, enabled: !r.enabled } : r))
+    void persistRules(next)
   }
 
   function saveRule(rule: RuleGroup) {
-    setRules((prev) => {
-      const exists = prev.some((r) => r.id === rule.id)
-      return exists ? prev.map((r) => (r.id === rule.id ? rule : r)) : [rule, ...prev]
-    })
+    const exists = rules.some((r) => r.id === rule.id)
+    const next = exists ? rules.map((r) => (r.id === rule.id ? rule : r)) : [rule, ...rules]
+    void persistRules(next)
     setModalOpen(false)
     setEditingRule(null)
     notify(`"${rule.name}" salvo`)
+  }
+
+  async function sendTelegramCode() {
+    if (!tgPhone.trim()) {
+      notify('Informe o telefone com DDI (ex.: +5511999999999)')
+      return
+    }
+    setTgBusy(true)
+    try {
+      const res = await fetch('/api/telegram/send-code', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: tgPhone.trim() }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+      setTgCodeSent(true)
+      setTgNeedsPassword(false)
+      notify('Código enviado no Telegram')
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Erro ao enviar código')
+    } finally {
+      setTgBusy(false)
+    }
+  }
+
+  async function signInTelegram() {
+    setTgBusy(true)
+    try {
+      const res = await fetch('/api/telegram/sign-in', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          phone: tgPhone.trim(),
+          code: tgCode.trim(),
+          password: tgPassword || undefined,
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+      if (data.needs_password) {
+        setTgNeedsPassword(true)
+        notify('Conta protegida por 2FA: informe a senha')
+        return
+      }
+      setTgAuthorized(true)
+      setTgUser(data.user ?? 'Conectado')
+      setTgCodeSent(false)
+      setTgNeedsPassword(false)
+      setTgCode('')
+      setTgPassword('')
+      notify(`Telegram conectado (${data.user ?? 'OK'})`)
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Erro ao autenticar no Telegram')
+    } finally {
+      setTgBusy(false)
+    }
+  }
+
+  async function testTelegramConnection() {
+    setTgBusy(true)
+    try {
+      const res = await fetch('/api/telegram/test', { method: 'POST' })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+      const folderMsg = data.folder
+        ? ` · pasta "${data.folder}" (${data.folder_chats} chats)`
+        : ''
+      notify(`OK: ${data.user} (${data.dialogs_count} chats${folderMsg})`)
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Erro ao testar conexão')
+    } finally {
+      setTgBusy(false)
+    }
+  }
+
+  async function logoutTelegram() {
+    setTgBusy(true)
+    try {
+      const res = await fetch('/api/telegram/logout', { method: 'POST' })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+      setTgAuthorized(false)
+      setTgUser(null)
+      setTgCodeSent(false)
+      setTgNeedsPassword(false)
+      setRunning(false)
+      notify('Sessão do Telegram desconectada')
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Erro ao desconectar')
+    } finally {
+      setTgBusy(false)
+    }
+  }
+
+  async function handleImportBackup(file: File | undefined) {
+    if (!file) return
+    try {
+      const buf = await file.arrayBuffer()
+      const res = await fetch('/api/backup/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/zip' },
+        body: buf,
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+      notify('Backup restaurado! Recarregando...')
+      window.setTimeout(() => window.location.reload(), 800)
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Erro ao importar backup')
+    }
+  }
+
+  async function handleCheckUpdate() {
+    setUpdateMsg('Verificando...')
+    setUpdateUrl(null)
+    try {
+      const res = await fetch('/api/update')
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+      if (data.has_update) {
+        setUpdateMsg(`Nova versão disponível: v${data.latest_version} (atual: v${data.current_version})`)
+        setUpdateUrl(data.download_url || data.release_url || null)
+      } else {
+        setUpdateMsg(`Você está na versão mais recente (v${data.current_version}).`)
+      }
+    } catch (err) {
+      setUpdateMsg(err instanceof Error ? `Erro: ${err.message}` : 'Erro ao verificar atualização')
+    }
   }
 
   const activeGroups = rules.filter((r) => r.enabled).length
@@ -929,7 +1166,8 @@ export default function App() {
                           <button
                             type="button"
                             onClick={() => {
-                              setRules((prev) => prev.filter((r) => r.id !== rule.id))
+                              const next = rules.filter((r) => r.id !== rule.id)
+                              void persistRules(next)
                               notify(`"${rule.name}" removido`)
                             }}
                             className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-[var(--text-muted)] transition-colors hover:text-red-500"
@@ -1180,6 +1418,148 @@ export default function App() {
                       label="Descarregar WebView ao minimizar"
                     />
                   </div>
+                </div>
+
+                <div className="space-y-4 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-5 shadow-xs">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="text-sm font-medium">Autenticação Telegram</p>
+                      <p className="text-xs text-[var(--text-muted)]">
+                        {tgAuthorized
+                          ? `Conectado como ${tgUser ?? 'usuário'}.`
+                          : 'Salve API ID e API Hash acima antes de autenticar.'}
+                      </p>
+                    </div>
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                        tgAuthorized
+                          ? 'bg-emerald-500/10 text-emerald-500'
+                          : 'bg-amber-500/10 text-amber-500'
+                      }`}
+                    >
+                      {tgAuthorized ? 'Conectado' : 'Não conectado'}
+                    </span>
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
+                    <input
+                      type="text"
+                      value={tgPhone}
+                      onChange={(e) => setTgPhone(e.target.value)}
+                      placeholder="+5511999999999"
+                      className="h-9 rounded-lg border border-[var(--border)] bg-[var(--bg-base)] px-3 text-sm outline-none focus:border-[var(--accent)]"
+                    />
+                    <button
+                      type="button"
+                      disabled={tgBusy}
+                      onClick={sendTelegramCode}
+                      className="h-9 cursor-pointer rounded-lg border border-[var(--border)] bg-[var(--bg-elevated)] px-3.5 text-sm font-medium transition-colors hover:border-[var(--accent)] disabled:opacity-50"
+                    >
+                      Enviar código
+                    </button>
+                  </div>
+
+                  {(tgCodeSent || tgNeedsPassword) && (
+                    <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
+                      <input
+                        type="text"
+                        value={tgCode}
+                        onChange={(e) => setTgCode(e.target.value)}
+                        placeholder="Código recebido"
+                        className="h-9 rounded-lg border border-[var(--border)] bg-[var(--bg-base)] px-3 text-sm outline-none focus:border-[var(--accent)]"
+                      />
+                      <input
+                        type="password"
+                        value={tgPassword}
+                        onChange={(e) => setTgPassword(e.target.value)}
+                        placeholder={tgNeedsPassword ? 'Senha 2FA (obrigatória)' : 'Senha 2FA (opcional)'}
+                        className="h-9 rounded-lg border border-[var(--border)] bg-[var(--bg-base)] px-3 text-sm outline-none focus:border-[var(--accent)]"
+                      />
+                      <button
+                        type="button"
+                        disabled={tgBusy}
+                        onClick={signInTelegram}
+                        className="h-9 cursor-pointer rounded-lg bg-[var(--accent)] px-3.5 text-sm font-medium text-white transition-colors hover:bg-[var(--accent-hover)] disabled:opacity-50"
+                      >
+                        Confirmar login
+                      </button>
+                    </div>
+                  )}
+
+                  {tgAuthorized && (
+                    <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                      <button
+                        type="button"
+                        disabled={tgBusy}
+                        onClick={testTelegramConnection}
+                        className="h-9 cursor-pointer rounded-lg border border-[var(--border)] bg-[var(--bg-elevated)] px-3.5 text-sm font-medium transition-colors hover:border-[var(--accent)] disabled:opacity-50"
+                      >
+                        Testar conexão
+                      </button>
+                      <button
+                        type="button"
+                        disabled={tgBusy}
+                        onClick={logoutTelegram}
+                        className="h-9 cursor-pointer rounded-lg border border-red-500/30 bg-red-500/10 px-3.5 text-sm font-medium text-red-500 transition-colors hover:bg-red-500/20 disabled:opacity-50"
+                      >
+                        Desconectar
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-4 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-5 shadow-xs">
+                  <div>
+                    <p className="text-sm font-medium">Backup e Atualizações</p>
+                    <p className="text-xs text-[var(--text-muted)]">
+                      Exporte ou restaure banco, regras, `.env` e sessão do Telegram em um arquivo `.zip`.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        window.location.href = '/api/backup'
+                      }}
+                      className="h-9 cursor-pointer rounded-lg border border-[var(--border)] bg-[var(--bg-elevated)] px-3.5 text-sm font-medium transition-colors hover:border-[var(--accent)]"
+                    >
+                      Exportar Backup (.zip)
+                    </button>
+                    <label className="inline-flex h-9 cursor-pointer items-center rounded-lg border border-[var(--border)] bg-[var(--bg-elevated)] px-3.5 text-sm font-medium transition-colors hover:border-[var(--accent)]">
+                      Importar Backup (.zip)
+                      <input
+                        type="file"
+                        accept=".zip"
+                        className="hidden"
+                        onChange={(e) => {
+                          void handleImportBackup(e.target.files?.[0])
+                          e.target.value = ''
+                        }}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={handleCheckUpdate}
+                      className="h-9 cursor-pointer rounded-lg border border-[var(--border)] bg-[var(--bg-elevated)] px-3.5 text-sm font-medium transition-colors hover:border-[var(--accent)]"
+                    >
+                      Verificar atualização
+                    </button>
+                  </div>
+                  {updateMsg && (
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]">
+                      <span>{updateMsg}</span>
+                      {updateUrl && (
+                        <a
+                          href={updateUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="font-medium text-[var(--accent)] underline"
+                        >
+                          Baixar release
+                        </a>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex justify-end">

@@ -1,16 +1,22 @@
 import asyncio
+import collections
 import json
+import logging
 import mimetypes
 import os
 import sys
 import tempfile
 import threading
+from datetime import datetime
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Optional
 from urllib.parse import parse_qs, urlparse
 
+import requests
 from dotenv import dotenv_values, set_key
+from telethon import TelegramClient
+from telethon.errors import SessionPasswordNeededError
 
 import backup
 import database
@@ -25,6 +31,258 @@ else:
 
 PORT = int(os.getenv("TELO_PORT", "8000"))
 HOST = os.getenv("TELO_HOST", "0.0.0.0")
+RULES_FILE = paths.DATA_DIR / "rules.json"
+
+
+class MemoryLogHandler(logging.Handler):
+    def __init__(self, maxlen: int = 300) -> None:
+        super().__init__()
+        self._lock = threading.Lock()
+        self._seq = 0
+        self._entries: collections.deque[dict] = collections.deque(maxlen=maxlen)
+
+    def emit(self, record: logging.LogRecord) -> None:
+        level = "WARN" if record.levelname == "WARNING" else record.levelname
+        if level not in ("INFO", "WARN", "ERROR"):
+            level = "INFO"
+        with self._lock:
+            self._seq += 1
+            self._entries.append(
+                {
+                    "id": self._seq,
+                    "time": datetime.fromtimestamp(record.created).strftime("%H:%M:%S"),
+                    "level": level,
+                    "message": record.getMessage(),
+                }
+            )
+
+    def get_entries(self) -> list[dict]:
+        with self._lock:
+            return list(reversed(self._entries))
+
+
+memory_log_handler = MemoryLogHandler()
+logging.getLogger("monitor-promos").addHandler(memory_log_handler)
+logging.getLogger().addHandler(memory_log_handler)
+server_logger = logging.getLogger("monitor-promos")
+
+
+def _load_rules() -> list[dict]:
+    if not RULES_FILE.exists():
+        return []
+    try:
+        data = json.loads(RULES_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def _save_rules(rules: list[dict]) -> list[str]:
+    RULES_FILE.parent.mkdir(parents=True, exist_ok=True)
+    RULES_FILE.write_text(
+        json.dumps(rules, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    keywords: list[str] = []
+    seen: set[str] = set()
+    for rule in rules:
+        if not rule.get("enabled"):
+            continue
+        for kw in rule.get("keywords", []) or []:
+            clean = str(kw).strip()
+            if clean and clean.lower() not in seen:
+                seen.add(clean.lower())
+                keywords.append(clean)
+    paths.ENV_FILE.touch(exist_ok=True)
+    set_key(str(paths.ENV_FILE), "KEYWORDS", ", ".join(keywords))
+    return keywords
+
+
+class TelegramAuthManager:
+    """Dedicated asyncio thread keeping Telethon client state across send-code/sign-in."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._loop: Optional[asyncio.AbstractEventLoop] = None
+        self._thread: Optional[threading.Thread] = None
+        self._client: Optional[TelegramClient] = None
+        self._phone: Optional[str] = None
+
+    def _ensure_loop(self) -> asyncio.AbstractEventLoop:
+        with self._lock:
+            if self._loop is None or self._loop.is_closed():
+                ready = threading.Event()
+
+                def runner() -> None:
+                    loop = asyncio.new_event_loop()
+                    asyncio.set_event_loop(loop)
+                    self._loop = loop
+                    ready.set()
+                    loop.run_forever()
+
+                self._thread = threading.Thread(target=runner, daemon=True)
+                self._thread.start()
+                ready.wait(timeout=5)
+            assert self._loop is not None
+            return self._loop
+
+    def _run_coro(self, coro, timeout: float = 25.0):
+        loop = self._ensure_loop()
+        return asyncio.run_coroutine_threadsafe(coro, loop).result(timeout=timeout)
+
+    def _get_creds(self) -> tuple[int, str]:
+        cfg = dotenv_values(paths.ENV_FILE) if paths.ENV_FILE.exists() else {}
+        api_id = str(cfg.get("TELEGRAM_API_ID") or "").strip()
+        api_hash = str(cfg.get("TELEGRAM_API_HASH") or "").strip()
+        if not api_id or not api_hash:
+            raise ValueError(
+                "Salve TELEGRAM_API_ID e TELEGRAM_API_HASH antes de autenticar."
+            )
+        return int(api_id), api_hash
+
+    async def _disconnect_locked(self) -> None:
+        if self._client is not None:
+            try:
+                if self._client.is_connected():
+                    await self._client.disconnect()
+            except Exception:
+                pass
+            self._client = None
+
+    def get_status(self) -> dict:
+        if not paths.SESSION_FILE.exists():
+            return {"authorized": False, "user": None}
+        try:
+            api_id, api_hash = self._get_creds()
+        except ValueError:
+            return {"authorized": False, "user": None}
+
+        async def _check() -> dict:
+            client = TelegramClient(str(paths.SESSION_PATH), api_id, api_hash)
+            try:
+                await client.connect()
+                if not await client.is_user_authorized():
+                    return {"authorized": False, "user": None}
+                me = await client.get_me()
+                name = (
+                    f"@{me.username}"
+                    if getattr(me, "username", None)
+                    else getattr(me, "first_name", None) or "Conectado"
+                )
+                return {"authorized": True, "user": name}
+            finally:
+                if client.is_connected():
+                    await client.disconnect()
+
+        try:
+            return self._run_coro(_check(), timeout=15)
+        except Exception:
+            return {"authorized": False, "user": None}
+
+    def send_code(self, phone: str) -> dict:
+        api_id, api_hash = self._get_creds()
+        phone = phone.strip()
+        if not phone:
+            raise ValueError("Informe o número de telefone com DDI (ex.: +5511999999999).")
+
+        async def _send() -> dict:
+            await self._disconnect_locked()
+            client = TelegramClient(str(paths.SESSION_PATH), api_id, api_hash)
+            await client.connect()
+            await client.send_code_request(phone)
+            self._client = client
+            self._phone = phone
+            return {"ok": True}
+
+        return self._run_coro(_send())
+
+    def sign_in(self, phone: str, code: str, password: Optional[str] = None) -> dict:
+        phone = (phone or self._phone or "").strip()
+        code = code.strip()
+
+        async def _login() -> dict:
+            if self._client is None:
+                api_id, api_hash = self._get_creds()
+                client = TelegramClient(str(paths.SESSION_PATH), api_id, api_hash)
+                await client.connect()
+                self._client = client
+            try:
+                if password:
+                    await self._client.sign_in(password=password)
+                else:
+                    await self._client.sign_in(phone=phone, code=code)
+            except SessionPasswordNeededError:
+                return {"ok": False, "needs_password": True}
+
+            me = await self._client.get_me()
+            name = (
+                f"@{me.username}"
+                if getattr(me, "username", None)
+                else getattr(me, "first_name", None) or "Conectado"
+            )
+            await self._disconnect_locked()
+            return {"ok": True, "user": name}
+
+        return self._run_coro(_login())
+
+    def logout(self) -> dict:
+        async def _logout() -> dict:
+            await self._disconnect_locked()
+            if paths.SESSION_FILE.exists():
+                try:
+                    api_id, api_hash = self._get_creds()
+                    client = TelegramClient(str(paths.SESSION_PATH), api_id, api_hash)
+                    await client.connect()
+                    try:
+                        if await client.is_user_authorized():
+                            await client.log_out()
+                    finally:
+                        if client.is_connected():
+                            await client.disconnect()
+                except Exception:
+                    pass
+            paths.SESSION_FILE.unlink(missing_ok=True)
+            (paths.DATA_DIR / "monitor_session.session-journal").unlink(missing_ok=True)
+            return {"ok": True}
+
+        return self._run_coro(_logout(), timeout=15)
+
+    def test_connection(self) -> dict:
+        api_id, api_hash = self._get_creds()
+        cfg = dotenv_values(paths.ENV_FILE) if paths.ENV_FILE.exists() else {}
+        folder = str(cfg.get("TELEGRAM_FOLDER") or "").strip()
+
+        async def _test() -> dict:
+            client = TelegramClient(str(paths.SESSION_PATH), api_id, api_hash)
+            try:
+                await client.connect()
+                if not await client.is_user_authorized():
+                    raise RuntimeError("Telegram não autenticado.")
+                me = await client.get_me()
+                dialogs = await client.get_dialogs()
+                name = (
+                    f"@{me.username}"
+                    if getattr(me, "username", None)
+                    else getattr(me, "first_name", None) or "Conectado"
+                )
+                folder_chats: Optional[int] = None
+                if folder:
+                    ids = await monitor.get_folder_chat_ids(client, folder)
+                    folder_chats = len(ids)
+                return {
+                    "ok": True,
+                    "user": name,
+                    "dialogs_count": len(dialogs),
+                    "folder": folder or None,
+                    "folder_chats": folder_chats,
+                }
+            finally:
+                if client.is_connected():
+                    await client.disconnect()
+
+        return self._run_coro(_test(), timeout=20)
+
+
+telegram_auth = TelegramAuthManager()
 
 
 class MonitorController:
@@ -62,6 +320,7 @@ class MonitorController:
             )
         except Exception as exc:
             self._status = f"Erro: {exc}"
+            server_logger.error("Erro no monitor: %s", exc)
         finally:
             with self._lock:
                 self._loop = None
@@ -109,6 +368,11 @@ class TeloHandler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _read_json(self) -> dict:
+        length = int(self.headers.get("Content-Length", "0"))
+        raw = self.rfile.read(length) if length else b"{}"
+        return json.loads(raw.decode("utf-8"))
+
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
         path = parsed.path
@@ -135,6 +399,66 @@ class TeloHandler(SimpleHTTPRequestHandler):
                     "SELECT * FROM promos ORDER BY id DESC LIMIT ?", (limit,)
                 ).fetchall()
             self._send_json([dict(r) for r in rows])
+            return
+
+        if path == "/api/promos/history":
+            qs = parse_qs(parsed.query)
+            raw_id = qs.get("promo_id", [""])[0].strip()
+            if not raw_id.isdigit():
+                self._send_json([], 200)
+                return
+            promo_id = int(raw_id)
+            with database.get_connection() as conn:
+                base = conn.execute(
+                    "SELECT id, product_id FROM promos WHERE id = ?", (promo_id,)
+                ).fetchone()
+                if not base:
+                    self._send_json([], 200)
+                    return
+                if base["product_id"] is not None:
+                    rows = conn.execute(
+                        """
+                        SELECT price, chat_title, url, similarity_score, created_at
+                        FROM promos
+                        WHERE product_id = ? AND price IS NOT NULL
+                        ORDER BY id ASC
+                        """,
+                        (base["product_id"],),
+                    ).fetchall()
+                else:
+                    rows = conn.execute(
+                        """
+                        SELECT price, chat_title, url, similarity_score, created_at
+                        FROM promos
+                        WHERE id = ? AND price IS NOT NULL
+                        """,
+                        (promo_id,),
+                    ).fetchall()
+            history = [
+                {
+                    "date": str(r["created_at"])[:10] if r["created_at"] else "",
+                    "price": float(r["price"]),
+                    "channel": str(r["chat_title"] or ""),
+                    "similarity": round(float(r["similarity_score"]))
+                    if r["similarity_score"] is not None
+                    else 100,
+                    "url": str(r["url"] or ""),
+                }
+                for r in rows
+            ]
+            self._send_json(history)
+            return
+
+        if path == "/api/rules":
+            self._send_json(_load_rules())
+            return
+
+        if path == "/api/logs":
+            self._send_json(memory_log_handler.get_entries())
+            return
+
+        if path == "/api/telegram/status":
+            self._send_json(telegram_auth.get_status())
             return
 
         if path == "/api/config":
@@ -185,7 +509,6 @@ class TeloHandler(SimpleHTTPRequestHandler):
                 self.wfile.write(content)
                 return
 
-        # Ensure proper MIME types for Vite assets
         if path.endswith(".js"):
             self.extensions_map[".js"] = "application/javascript"
         elif path.endswith(".css"):
@@ -209,6 +532,58 @@ class TeloHandler(SimpleHTTPRequestHandler):
             self._send_json({"ok": True, "status": monitor_controller.status})
             return
 
+        if path == "/api/rules":
+            try:
+                data = self._read_json()
+                if not isinstance(data, list):
+                    self._send_json({"error": "Formato inválido (esperado lista)"}, 400)
+                    return
+                keywords = _save_rules(data)
+                self._send_json({"ok": True, "keywords": keywords})
+            except Exception as exc:
+                self._send_json({"error": str(exc)}, 400)
+            return
+
+        if path == "/api/telegram/send-code":
+            try:
+                data = self._read_json()
+                if monitor_controller.running:
+                    monitor_controller.stop()
+                result = telegram_auth.send_code(str(data.get("phone", "")))
+                self._send_json(result)
+            except Exception as exc:
+                self._send_json({"error": str(exc)}, 400)
+            return
+
+        if path == "/api/telegram/sign-in":
+            try:
+                data = self._read_json()
+                result = telegram_auth.sign_in(
+                    phone=str(data.get("phone", "")),
+                    code=str(data.get("code", "")),
+                    password=str(data.get("password") or "") or None,
+                )
+                self._send_json(result)
+            except Exception as exc:
+                self._send_json({"error": str(exc)}, 400)
+            return
+
+        if path == "/api/telegram/logout":
+            try:
+                if monitor_controller.running:
+                    monitor_controller.stop()
+                self._send_json(telegram_auth.logout())
+            except Exception as exc:
+                self._send_json({"error": str(exc)}, 400)
+            return
+
+        if path == "/api/telegram/test":
+            try:
+                self._send_json(telegram_auth.test_connection())
+            except Exception as exc:
+                self._send_json({"error": str(exc)}, 400)
+            return
+
         if path == "/api/backup/import":
             length = int(self.headers.get("Content-Length", "0"))
             if length <= 0:
@@ -230,10 +605,8 @@ class TeloHandler(SimpleHTTPRequestHandler):
             return
 
         if path == "/api/config":
-            length = int(self.headers.get("Content-Length", "0"))
-            raw = self.rfile.read(length) if length else b"{}"
             try:
-                data = json.loads(raw.decode("utf-8"))
+                data = self._read_json()
             except json.JSONDecodeError:
                 self._send_json({"error": "JSON inválido"}, 400)
                 return
@@ -244,6 +617,36 @@ class TeloHandler(SimpleHTTPRequestHandler):
                     set_key(str(paths.ENV_FILE), key, str(value))
 
             self._send_json({"ok": True})
+            return
+
+        if path == "/api/ntfy/test":
+            try:
+                data = self._read_json()
+            except json.JSONDecodeError:
+                self._send_json({"error": "JSON inválido"}, 400)
+                return
+
+            env_cfg = dotenv_values(paths.ENV_FILE) if paths.ENV_FILE.exists() else {}
+            topic = str(data.get("topic") or env_cfg.get("NTFY_TOPIC") or "").strip()
+            ntfy_server = str(
+                data.get("server") or env_cfg.get("NTFY_SERVER") or "https://ntfy.sh"
+            ).strip()
+
+            if not topic:
+                self._send_json({"error": "Tópico ntfy não informado"}, 400)
+                return
+
+            try:
+                resp = requests.post(
+                    f"{ntfy_server.rstrip('/')}/{topic}",
+                    data="Notificação de teste do Telo funcionando!".encode("utf-8"),
+                    headers={"Title": "Telo - Teste ntfy", "Priority": "default"},
+                    timeout=10,
+                )
+                resp.raise_for_status()
+                self._send_json({"ok": True})
+            except Exception as exc:
+                self._send_json({"error": str(exc)}, 502)
             return
 
         self._send_json({"error": "Not found"}, 404)

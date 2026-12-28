@@ -1,5 +1,6 @@
+import { useEffect, useState } from 'react'
 import { ArrowLeft, ExternalLink, TrendingDown } from 'lucide-react'
-import { formatBRL } from '../mockData'
+import { formatBRL } from '../utils'
 import type { PromoItem } from '../types'
 
 interface PricePoint {
@@ -15,24 +16,39 @@ interface ProductDetailViewProps {
   onBack: () => void
 }
 
-function buildMockHistory(promo: PromoItem): PricePoint[] {
-  const base = promo.price ?? 100
-  const high = promo.oldPrice && promo.oldPrice > base ? promo.oldPrice : Math.round(base * 1.28)
-  const mid1 = Math.round((high + base) * 0.56)
-  const mid2 = Math.round((high + base) * 0.48)
-  const mid3 = Math.round(base * 1.09)
-
+function buildFallbackHistory(promo: PromoItem): PricePoint[] {
   return [
-    { date: '02/12', price: high, channel: '@ofertasdiversas', similarity: 91, url: promo.url },
-    { date: '09/12', price: mid1, channel: promo.channel, similarity: 96, url: promo.url },
-    { date: '15/12', price: mid2, channel: '@ofertasgamerbr', similarity: 89, url: promo.url },
-    { date: '21/12', price: mid3, channel: promo.channel, similarity: 98, url: promo.url },
-    { date: 'Hoje', price: base, channel: promo.channel, similarity: 100, url: promo.url },
+    {
+      date: promo.timestamp ? promo.timestamp.slice(0, 10) : 'Hoje',
+      price: promo.price ?? 0,
+      channel: promo.channel,
+      similarity: 100,
+      url: promo.url,
+    },
   ]
 }
 
 export function ProductDetailView({ promo, onBack }: ProductDetailViewProps) {
-  const history = buildMockHistory(promo)
+  const [history, setHistory] = useState<PricePoint[]>(() => buildFallbackHistory(promo))
+
+  useEffect(() => {
+    let active = true
+    setHistory(buildFallbackHistory(promo))
+    fetch(`/api/promos/history?promo_id=${promo.id}`)
+      .then((res) => (res.ok ? res.json() : []))
+      .then((rows) => {
+        if (!active) return
+        if (Array.isArray(rows) && rows.length > 0) {
+          setHistory(rows)
+        }
+      })
+      .catch(() => {
+        // Keep single-point fallback from the selected promo
+      })
+    return () => {
+      active = false
+    }
+  }, [promo.id])
   const prices = history.map((h) => h.price)
   const currentPrice = promo.price ?? 0
   const minPrice = Math.min(...prices)

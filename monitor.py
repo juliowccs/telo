@@ -1,6 +1,7 @@
 import argparse
 import asyncio
 import hashlib
+import json
 import logging
 import os
 import re
@@ -27,12 +28,75 @@ DEDUP_TTL_SECONDS = 600  # 10 minutos
 URL_REGEX = re.compile(r"https?://[^\s<>\"'\]]+", re.IGNORECASE)
 
 
+def load_rules() -> list[dict]:
+    rules_file = paths.DATA_DIR / "rules.json"
+    if not rules_file.exists():
+        return []
+    try:
+        data = json.loads(rules_file.read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def evaluate_rules(
+    text: str,
+    price: Optional[float],
+    rules: list[dict],
+    fallback_pattern: Optional[re.Pattern] = None,
+) -> list[str]:
+    enabled_rules = [r for r in rules if r.get("enabled")]
+    if enabled_rules:
+        matched: list[str] = []
+        seen: set[str] = set()
+        for rule in enabled_rules:
+            keywords = [str(k).strip() for k in (rule.get("keywords") or []) if str(k).strip()]
+            if not keywords:
+                continue
+            exclude = [
+                str(k).strip() for k in (rule.get("excludeKeywords") or []) if str(k).strip()
+            ]
+            mode = str(rule.get("matchMode") or "any").lower()
+            min_price = rule.get("minPrice")
+            max_price = rule.get("maxPrice")
+
+            kw_hits = [
+                k for k in keywords if re.search(rf"\b{re.escape(k)}\b", text, re.IGNORECASE)
+            ]
+            if mode == "all":
+                if len(kw_hits) != len(keywords):
+                    continue
+            elif not kw_hits:
+                continue
+
+            if any(re.search(rf"\b{re.escape(ex)}\b", text, re.IGNORECASE) for ex in exclude):
+                continue
+
+            if min_price is not None and (price is None or price < float(min_price)):
+                continue
+            if max_price is not None and (price is None or price > float(max_price)):
+                continue
+
+            for k in kw_hits:
+                kl = k.lower()
+                if kl not in seen:
+                    seen.add(kl)
+                    matched.append(kl)
+        return matched
+
+    if fallback_pattern is not None:
+        return list(dict.fromkeys(m.lower() for m in fallback_pattern.findall(text)))
+
+    return []
+
+
 def load_config() -> dict:
     load_dotenv(dotenv_path=paths.ENV_FILE, override=True)
 
     api_id = os.getenv("TELEGRAM_API_ID", "").strip()
     api_hash = os.getenv("TELEGRAM_API_HASH", "").strip()
     ntfy_topic = os.getenv("NTFY_TOPIC", "").strip()
+    ntfy_server = os.getenv("NTFY_SERVER", "https://ntfy.sh").strip() or "https://ntfy.sh"
     keywords_raw = os.getenv("KEYWORDS", "").strip()
     telegram_folder = os.getenv("TELEGRAM_FOLDER", "").strip()
     allowed_chats_raw = os.getenv("ALLOWED_CHATS", "").strip()
@@ -43,8 +107,12 @@ def load_config() -> dict:
         )
 
     keywords = [k.strip() for k in keywords_raw.split(",") if k.strip()]
-    if not keywords:
-        raise ValueError("KEYWORDS não pode estar vazio no .env")
+    has_rule_keywords = any(
+        r.get("enabled") and any(str(k).strip() for k in (r.get("keywords") or []))
+        for r in load_rules()
+    )
+    if not keywords and not has_rule_keywords:
+        raise ValueError("Configure ao menos uma regra ativa ou KEYWORDS no .env")
 
     allowed_chats = [
         c.strip().lower() for c in allowed_chats_raw.split(",") if c.strip()
@@ -54,6 +122,7 @@ def load_config() -> dict:
         "api_id": int(api_id),
         "api_hash": api_hash,
         "ntfy_topic": ntfy_topic,
+        "ntfy_server": ntfy_server,
         "keywords": keywords,
         "telegram_folder": telegram_folder,
         "allowed_chats": allowed_chats,
@@ -86,7 +155,11 @@ def is_duplicate(cache: dict[str, float], key: str) -> bool:
 
 
 def send_ntfy_sync(
-    topic: str, title: str, message: str, click_url: Optional[str]
+    topic: str,
+    title: str,
+    message: str,
+    click_url: Optional[str],
+    server: str = "https://ntfy.sh",
 ) -> None:
     headers = {
         "Title": title.encode("utf-8"),
@@ -97,7 +170,7 @@ def send_ntfy_sync(
         headers["Click"] = click_url
 
     response = requests.post(
-        f"https://ntfy.sh/{topic}",
+        f"{server.rstrip('/')}/{topic}",
         data=message.encode("utf-8"),
         headers=headers,
         timeout=10,
@@ -130,7 +203,8 @@ async def run_monitor(
 ) -> None:
     database.init_db()
     config = load_config()
-    keyword_pattern = build_keyword_pattern(config["keywords"])
+    rules = load_rules()
+    fallback_pattern = build_keyword_pattern(config["keywords"]) if config["keywords"] else None
     dedup_cache: dict[str, float] = {}
 
     while not (stop_event and stop_event.is_set()):
@@ -138,7 +212,9 @@ async def run_monitor(
         try:
             if on_status:
                 on_status("Conectando...")
-            await client.start()
+            await client.connect()
+            if not await client.is_user_authorized():
+                raise RuntimeError("Telegram não autenticado. Faça login em Configurações.")
             dialogs = await client.get_dialogs()
             if on_status:
                 on_status("Rodando")
@@ -194,10 +270,11 @@ async def run_monitor(
                     ):
                         return
 
-                matches = keyword_pattern.findall(text)
+                price = database.extract_price(text)
+                matches = evaluate_rules(text, price, rules, fallback_pattern)
                 if not matches:
                     return
-                matched_keywords = ", ".join(dict.fromkeys(m.lower() for m in matches))
+                matched_keywords = ", ".join(matches)
 
                 url = extract_first_url(text)
                 dedup_key = (
@@ -227,6 +304,7 @@ async def run_monitor(
                         notif_title,
                         text[:1000],
                         url,
+                        config["ntfy_server"],
                     )
                     logger.info(
                         "ALERTA ENVIADO | Chat: %s | URL: %s", chat_title, url or "N/A"
@@ -281,9 +359,10 @@ async def run_self_test() -> None:
     await asyncio.to_thread(
         send_ntfy_sync,
         config["ntfy_topic"],
-        "TESTE - MONITOR DE PROMOS",
-        "Conexão com Telegram e notificação ntfy.sh funcionando!",
+        "TESTE - TELO",
+        "Conexão com Telegram e notificação ntfy funcionando!",
         None,
+        config["ntfy_server"],
     )
     logger.info(
         "ntfy OK! Notificação de teste enviada para o tópico '%s'.",

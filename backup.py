@@ -12,6 +12,7 @@ BACKUP_FILES = (
     ("promos.db", paths.DB_PATH),
     (".env", paths.ENV_FILE),
     ("monitor_session.session", paths.SESSION_FILE),
+    ("rules.json", paths.DATA_DIR / "rules.json"),
 )
 
 
