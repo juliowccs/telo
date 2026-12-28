@@ -1,5 +1,7 @@
+import ctypes
 import sys
 import threading
+import time
 from pathlib import Path
 
 import pystray
@@ -22,13 +24,17 @@ def _env_bool(key: str, default: bool) -> bool:
     return default
 
 
-def _load_tray_icon() -> Image.Image:
+def _get_ico_path() -> Path:
     base = (
         Path(sys._MEIPASS)  # type: ignore[attr-defined]
         if getattr(sys, "frozen", False)
         else Path(__file__).resolve().parent
     )
-    ico_path = base / "assets" / "telo.ico"
+    return base / "assets" / "telo.ico"
+
+
+def _load_tray_icon() -> Image.Image:
+    ico_path = _get_ico_path()
     if ico_path.exists():
         try:
             return Image.open(ico_path).convert("RGBA")
@@ -40,7 +46,41 @@ def _load_tray_icon() -> Image.Image:
     return img
 
 
+def _apply_win32_window_icon(title: str, ico_path: Path) -> None:
+    if sys.platform != "win32" or not ico_path.exists():
+        return
+    user32 = ctypes.windll.user32
+    wm_seticon = 0x0080
+    icon_small = 0
+    icon_big = 1
+    image_icon = 1
+    lr_loadfromfile = 0x0010
+
+    hicon_big = user32.LoadImageW(None, str(ico_path), image_icon, 256, 256, lr_loadfromfile)
+    hicon_small = user32.LoadImageW(None, str(ico_path), image_icon, 32, 32, lr_loadfromfile)
+    if not hicon_big and not hicon_small:
+        return
+
+    for _ in range(20):
+        hwnd = user32.FindWindowW(None, title)
+        if hwnd:
+            if hicon_big:
+                user32.SendMessageW(hwnd, wm_seticon, icon_big, hicon_big)
+            if hicon_small:
+                user32.SendMessageW(hwnd, wm_seticon, icon_small, hicon_small)
+            break
+        time.sleep(0.15)
+
+
 def main() -> None:
+    if sys.platform == "win32":
+        try:
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
+                "telo.desktop.app"
+            )
+        except Exception:
+            pass
+
     httpd = server.create_server("127.0.0.1", 0)
     port = httpd.server_port
 
@@ -50,6 +90,7 @@ def main() -> None:
     if _env_bool("AUTO_START", False) and paths.SESSION_FILE.exists():
         server.monitor_controller.start()
 
+    ico_path = _get_ico_path()
     window = webview.create_window(
         "Telo",
         f"http://127.0.0.1:{port}",
@@ -57,6 +98,13 @@ def main() -> None:
         height=780,
         min_size=(900, 600),
     )
+
+    def on_shown() -> None:
+        threading.Thread(
+            target=_apply_win32_window_icon, args=("Telo", ico_path), daemon=True
+        ).start()
+
+    window.events.shown += on_shown
 
     quitting = False
 

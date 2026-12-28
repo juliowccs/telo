@@ -79,9 +79,11 @@ def _load_rules() -> list[dict]:
 
 def _save_rules(rules: list[dict]) -> list[str]:
     RULES_FILE.parent.mkdir(parents=True, exist_ok=True)
-    RULES_FILE.write_text(
+    tmp = RULES_FILE.with_suffix(".json.tmp")
+    tmp.write_text(
         json.dumps(rules, ensure_ascii=False, indent=2), encoding="utf-8"
     )
+    os.replace(tmp, RULES_FILE)
     keywords: list[str] = []
     seen: set[str] = set()
     for rule in rules:

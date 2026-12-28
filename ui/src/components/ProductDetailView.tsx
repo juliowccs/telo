@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ArrowLeft, ExternalLink, TrendingDown } from 'lucide-react'
-import { formatBRL } from '../utils'
+import { formatBRL, formatShortDate } from '../utils'
 import type { PromoItem } from '../types'
 
 interface PricePoint {
@@ -217,7 +217,7 @@ export function ProductDetailView({ promo, onBack }: ProductDetailViewProps) {
                 fill="var(--text-muted)"
                 fontSize="11"
               >
-                {c.date}
+                {formatShortDate(c.date)}
               </text>
             </g>
           ))}
@@ -234,7 +234,7 @@ export function ProductDetailView({ promo, onBack }: ProductDetailViewProps) {
               className="flex items-center justify-between gap-4 px-5 py-3 text-sm transition-colors hover:bg-[var(--bg-surface-hover)]"
             >
               <div className="flex items-center gap-3">
-                <span className="w-12 text-xs text-[var(--text-muted)] tabular-nums">{item.date}</span>
+                <span className="w-12 text-xs text-[var(--text-muted)] tabular-nums">{formatShortDate(item.date)}</span>
                 <span className="font-medium">{item.channel}</span>
                 <span className="rounded-md bg-[var(--bg-subtle)] px-2 py-0.5 text-xs text-[var(--text-secondary)] tabular-nums">
                   {item.similarity}% similar

@@ -32,7 +32,7 @@ import { PillFilter } from './components/PillFilter'
 import { ProductDetailView } from './components/ProductDetailView'
 import { RuleGroupModal } from './components/RuleGroupModal'
 import { Toggle } from './components/Toggle'
-import { discountPercent, formatBRL } from './utils'
+import { discountPercent, formatBRL, formatTimestamp } from './utils'
 import type { AppSettings, LogEntry, NavTab, PromoItem, RuleGroup } from './types'
 
 const EMPTY_SETTINGS: AppSettings = {
@@ -157,7 +157,7 @@ export default function App() {
           oldPrice: null,
           keyword: String(row.matched_keywords ?? '').split(',')[0]?.trim() || '',
           url: String(row.url ?? ''),
-          timestamp: createdAt,
+          timestamp: formatTimestamp(createdAt),
           isToday,
           notified: true,
         }

@@ -84,6 +84,24 @@ def test_evaluate_rules_fallback_keywords():
     assert monitor.evaluate_rules("Mouse sem fio", None, [], pattern) == []
 
 
+def test_evaluate_rules_accent_and_case_normalization():
+    rules = [
+        {
+            "id": "1",
+            "name": "Cabelo",
+            "enabled": True,
+            "keywords": ["mascara"],
+            "excludeKeywords": [],
+            "matchMode": "any",
+        }
+    ]
+    assert monitor.evaluate_rules("Promocao mascara capilar", None, rules) == ["mascara"]
+    assert monitor.evaluate_rules("Promocao MASCARA capilar", None, rules) == ["mascara"]
+    assert monitor.evaluate_rules("Promocao máscara capilar", None, rules) == ["mascara"]
+    assert monitor.evaluate_rules("Promocao MÁSCARA capilar", None, rules) == ["mascara"]
+    assert monitor.evaluate_rules("Promocao máscar capilar", None, rules) == []
+
+
 def test_backup_export_and_import(tmp_path: Path, monkeypatch):
     _isolate_paths(tmp_path, monkeypatch)
     database.init_db()

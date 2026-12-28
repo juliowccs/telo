@@ -6,6 +6,7 @@ import logging
 import os
 import re
 import time
+import unicodedata
 from typing import Optional
 
 import requests
@@ -28,6 +29,12 @@ DEDUP_TTL_SECONDS = 600  # 10 minutos
 URL_REGEX = re.compile(r"https?://[^\s<>\"'\]]+", re.IGNORECASE)
 
 
+def normalize_text(text: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", text)
+    stripped = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    return stripped.lower()
+
+
 def load_rules() -> list[dict]:
     rules_file = paths.DATA_DIR / "rules.json"
     if not rules_file.exists():
@@ -45,6 +52,7 @@ def evaluate_rules(
     rules: list[dict],
     fallback_pattern: Optional[re.Pattern] = None,
 ) -> list[str]:
+    norm_text = normalize_text(text)
     enabled_rules = [r for r in rules if r.get("enabled")]
     if enabled_rules:
         matched: list[str] = []
@@ -61,7 +69,9 @@ def evaluate_rules(
             max_price = rule.get("maxPrice")
 
             kw_hits = [
-                k for k in keywords if re.search(rf"\b{re.escape(k)}\b", text, re.IGNORECASE)
+                k
+                for k in keywords
+                if re.search(rf"\b{re.escape(normalize_text(k))}\b", norm_text)
             ]
             if mode == "all":
                 if len(kw_hits) != len(keywords):
@@ -69,7 +79,10 @@ def evaluate_rules(
             elif not kw_hits:
                 continue
 
-            if any(re.search(rf"\b{re.escape(ex)}\b", text, re.IGNORECASE) for ex in exclude):
+            if any(
+                re.search(rf"\b{re.escape(normalize_text(ex))}\b", norm_text)
+                for ex in exclude
+            ):
                 continue
 
             if min_price is not None and (price is None or price < float(min_price)):
@@ -85,7 +98,7 @@ def evaluate_rules(
         return matched
 
     if fallback_pattern is not None:
-        return list(dict.fromkeys(m.lower() for m in fallback_pattern.findall(text)))
+        return list(dict.fromkeys(m.lower() for m in fallback_pattern.findall(norm_text)))
 
     return []
 
@@ -130,7 +143,7 @@ def load_config() -> dict:
 
 
 def build_keyword_pattern(keywords: list[str]) -> re.Pattern:
-    escaped = [re.escape(k) for k in keywords]
+    escaped = [re.escape(normalize_text(k)) for k in keywords]
     pattern = r"\b(?:" + "|".join(escaped) + r")\b"
     return re.compile(pattern, re.IGNORECASE)
 
