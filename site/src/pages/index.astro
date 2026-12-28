@@ -1,0 +1,501 @@
+---
+import '../styles/global.css';
+
+const repoUrl = 'https://github.com/juliowccs/telo';
+const downloadUrl = `${repoUrl}/releases/latest/download/Telo-Setup.exe`;
+const releasesUrl = `${repoUrl}/releases/latest`;
+
+const notifications = [
+  {
+    title: 'Monitor 27" IPS 180Hz 1ms',
+    channel: '@exemplo_tech',
+    keyword: 'monitor',
+    oldPrice: 'R$ 1.299,00',
+    price: 'R$ 899,90',
+    discount: '-31%',
+    time: 'agora',
+    notified: true,
+  },
+  {
+    title: 'SSD NVMe 1TB PCIe 4.0 M.2',
+    channel: '@exemplo_ofertas',
+    keyword: 'nvme',
+    oldPrice: 'R$ 499,00',
+    price: 'R$ 349,90',
+    discount: '-30%',
+    time: 'há 12 min',
+    notified: true,
+  },
+  {
+    title: 'Teclado Mecânico Sem Fio ABNT2',
+    channel: '@exemplo_hardware',
+    keyword: 'teclado',
+    oldPrice: null,
+    price: 'R$ 249,00',
+    discount: null,
+    time: 'há 38 min',
+    notified: false,
+  },
+];
+
+const ruleCards = [
+  {
+    name: 'Monitores Gamer',
+    mode: 'AND',
+    modeDesc: 'todas as palavras',
+    priceRange: 'R$ 600 – R$ 1.400',
+    hits: 14,
+    keywords: ['monitor', '27', '144hz'],
+    excludes: ['usado', 'suporte', 'cabo'],
+    enabled: true,
+  },
+  {
+    name: 'Armazenamento NVMe',
+    mode: 'OR',
+    modeDesc: 'qualquer palavra',
+    priceRange: 'até R$ 450',
+    hits: 9,
+    keywords: ['nvme', 'ssd 1tb', 'pcie 4.0'],
+    excludes: ['case', 'adaptador', 'hd'],
+    enabled: true,
+  },
+  {
+    name: 'Periféricos Sem Fio',
+    mode: 'AND',
+    modeDesc: 'todas as palavras',
+    priceRange: 'sem limite',
+    hits: 5,
+    keywords: ['sem fio', 'teclado'],
+    excludes: ['adesivo', 'switch', 'keycap'],
+    enabled: false,
+  },
+];
+
+const features = [
+  {
+    title: 'Tempo real com Telethon',
+    description:
+      'Lê as mensagens dos canais e grupos assim que elas chegam, usando a sua própria sessão do Telegram.',
+  },
+  {
+    title: 'Alertas via ntfy',
+    description:
+      'Manda notificação push para Android ou iOS pelo ntfy.sh ou pelo seu próprio servidor ntfy.',
+  },
+  {
+    title: 'Regras e filtros',
+    description:
+      'Crie grupos de regras com palavras-chave, faixa de preço, desconto mínimo e filtro por pasta ou canal.',
+  },
+  {
+    title: 'Agrupamento de produtos',
+    description:
+      'Usa RapidFuzz para juntar anúncios parecidos do mesmo item e mostrar o histórico de preço.',
+  },
+  {
+    title: 'Banco local e logs',
+    description:
+      'As promoções ficam salvas em promos.db na sua máquina ou volume Docker, com aba de logs no painel.',
+  },
+  {
+    title: 'Windows, Web ou Docker',
+    description:
+      'Instalador Windows com opção de bandeja e início automático, painel web local ou Docker Compose.',
+  },
+];
+---
+
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Telo | Monitor de promoções no Telegram</title>
+    <meta
+      name="description"
+      content="Acompanhe canais e grupos do Telegram, crie regras por palavra-chave e preço, agrupe ofertas parecidas e receba notificações via ntfy."
+    />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body class="min-h-screen antialiased selection:bg-[#5e6ad2]/30 selection:text-white">
+    <!-- Subtle radial glow -->
+    <div
+      class="pointer-events-none fixed inset-x-0 top-0 -z-10 h-[560px]"
+      style="background: radial-gradient(ellipse 65% 50% at 50% 0%, rgba(94, 106, 210, 0.14), transparent 70%);"
+    ></div>
+
+    <!-- Header -->
+    <header class="sticky top-0 z-20 border-b border-[var(--border)] bg-[var(--bg-canvas)]/80 backdrop-blur-md">
+      <div class="mx-auto flex h-[76px] max-w-6xl items-center justify-between px-6 sm:px-10">
+        <a href="/" class="flex items-center gap-2.5 text-lg font-bold tracking-tight text-[var(--text-primary)]" style="font-family: var(--font-display)">
+          <img src="/brand/telo-icon.svg" alt="Telo" class="h-7 w-7" />
+          <span>Telo</span>
+        </a>
+
+        <nav class="flex items-center gap-6 text-sm text-[var(--text-secondary)]">
+          <a href="#notificacoes" class="hidden transition hover:text-[var(--text-primary)] sm:inline">Notificações</a>
+          <a href="#filtros" class="hidden transition hover:text-[var(--text-primary)] sm:inline">Filtros</a>
+          <a href="#recursos" class="transition hover:text-[var(--text-primary)]">Recursos</a>
+          <a href="#instalar" class="transition hover:text-[var(--text-primary)]">Instalar</a>
+          <a
+            href={repoUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            class="transition hover:text-[var(--text-primary)]"
+          >
+            GitHub
+          </a>
+          <a
+            href={downloadUrl}
+            class="hidden rounded-full bg-[var(--accent)] px-4 py-2 text-xs font-medium text-white transition hover:bg-[var(--accent-hover)] sm:inline-flex"
+          >
+            Baixar
+          </a>
+        </nav>
+      </div>
+    </header>
+
+    <main>
+      <!-- Hero Split -->
+      <section class="mx-auto grid max-w-6xl items-center gap-12 px-6 py-16 sm:px-10 lg:grid-cols-[1.08fr_1fr] lg:gap-16 lg:py-24">
+        <div class="flex flex-col gap-7">
+          <a
+            href={releasesUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            class="inline-flex w-fit items-center gap-2 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 py-1.5 font-mono text-xs text-[var(--text-secondary)] transition hover:border-[var(--accent-border)] hover:text-[var(--text-primary)]"
+          >
+            <span class="h-1.5 w-1.5 rounded-full bg-[var(--accent)]"></span>
+            Open source · Windows &amp; Docker
+          </a>
+
+          <h1
+            class="text-4xl font-bold leading-[1.05] tracking-[-0.03em] text-[var(--text-primary)] sm:text-6xl"
+            style="font-family: var(--font-display)"
+          >
+            Monitore promoções no <span class="text-[var(--accent-light)]">Telegram</span> e receba alertas no celular.
+          </h1>
+
+          <p class="max-w-lg text-base leading-relaxed text-[var(--text-secondary)] sm:text-lg">
+            O Telo lê seus canais e grupos, agrupa ofertas parecidas e manda aviso pelo{' '}
+            <span class="font-mono text-sm text-[var(--text-primary)]">ntfy</span> quando bate com as suas regras.
+          </p>
+
+          <div class="flex flex-col items-start gap-4 pt-1 sm:flex-row sm:items-center sm:gap-6">
+            <a
+              href={downloadUrl}
+              class="inline-flex items-center gap-2.5 rounded-full bg-[var(--accent)] px-6 py-3.5 text-sm font-semibold text-white shadow-lg shadow-[#5e6ad2]/20 transition hover:bg-[var(--accent-hover)]"
+            >
+              <span>Baixar para Windows</span>
+              <span aria-hidden="true">→</span>
+            </a>
+
+            <a
+              href={repoUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="text-sm font-medium text-[var(--text-primary)] transition hover:text-[var(--accent-light)]"
+            >
+              Ver no GitHub
+            </a>
+          </div>
+
+          <div class="mt-2 grid max-w-lg grid-cols-3 gap-6 border-t border-[var(--border)] pt-7">
+            <div>
+              <p class="text-xl font-bold tracking-tight text-[var(--text-primary)] sm:text-2xl" style="font-family: var(--font-display)">
+                Telethon
+              </p>
+              <p class="mt-1 text-xs text-[var(--text-muted)]">leitura em tempo real</p>
+            </div>
+            <div>
+              <p class="text-xl font-bold tracking-tight text-[var(--text-primary)] sm:text-2xl" style="font-family: var(--font-display)">
+                RapidFuzz
+              </p>
+              <p class="mt-1 text-xs text-[var(--text-muted)]">agrupa itens parecidos</p>
+            </div>
+            <div>
+              <p class="text-xl font-bold tracking-tight text-[var(--text-primary)] sm:text-2xl" style="font-family: var(--font-display)">
+                ntfy
+              </p>
+              <p class="mt-1 text-xs text-[var(--text-muted)]">push no Android e iOS</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Layered Product Composition -->
+        <div class="relative flex flex-col justify-between overflow-hidden rounded-[24px] border border-[var(--border)] bg-[#0e0f12] p-6 sm:p-8" style="background-image: radial-gradient(rgba(255,255,255,0.06) 1px, transparent 1px); background-size: 20px 20px;">
+          <!-- Soft corner glow -->
+          <div
+            class="pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full blur-3xl"
+            style="background: radial-gradient(circle, rgba(94, 106, 210, 0.22), transparent 70%);"
+          ></div>
+
+          <!-- Top window: Telegram incoming stream -->
+          <div class="relative z-10 rounded-xl border border-[var(--border)] bg-[#141518]/95 p-4 shadow-2xl shadow-black/40 backdrop-blur-sm">
+            <div class="mb-3 flex items-center justify-between border-b border-[var(--border)] pb-2.5">
+              <div class="flex items-center gap-2">
+                <span class="h-2 w-2 rounded-full bg-[var(--telegram)]"></span>
+                <span class="font-mono text-[11px] font-medium text-[var(--text-secondary)]">Pasta: Promo</span>
+              </div>
+              <span class="font-mono text-[10px] text-[var(--text-muted)]">3 canais ativos</span>
+            </div>
+
+            <div class="space-y-2.5 text-xs">
+              <div class="flex items-start justify-between gap-3 rounded-lg bg-[#0f1013] px-3 py-2 opacity-60">
+                <div class="min-w-0">
+                  <p class="truncate text-[var(--text-secondary)]">Cabo DisplayPort 1.4 2m</p>
+                  <p class="font-mono text-[10px] text-[var(--text-muted)]">@exemplo_ofertas</p>
+                </div>
+                <span class="shrink-0 font-mono text-[10px] text-[#f38b8e]">-cabo</span>
+              </div>
+
+              <div class="flex items-start justify-between gap-3 rounded-lg border border-[var(--accent-border)]/50 bg-[var(--accent-soft)]/40 px-3 py-2.5">
+                <div class="min-w-0">
+                  <p class="truncate font-medium text-[var(--text-primary)]">Monitor 27&quot; IPS 180Hz 1ms</p>
+                  <p class="font-mono text-[10px] text-[var(--accent-light)]">@exemplo_tech · match: monitor, 27</p>
+                </div>
+                <span class="shrink-0 font-mono text-[11px] font-semibold text-[var(--text-primary)]">R$ 899,90</span>
+              </div>
+
+              <div class="flex items-start justify-between gap-3 rounded-lg bg-[#0f1013] px-3 py-2 opacity-75">
+                <div class="min-w-0">
+                  <p class="truncate text-[var(--text-secondary)]">LG UltraGear 27&quot; 180Hz IPS</p>
+                  <p class="font-mono text-[10px] text-[var(--text-muted)]">@exemplo_hardware · agrupado (94%)</p>
+                </div>
+                <span class="shrink-0 font-mono text-[10px] text-[var(--text-muted)]">R$ 949,00</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Floating ntfy push notification -->
+          <div class="relative z-20 -mt-3 ml-auto w-[92%] rounded-2xl border border-[#3a3e49] bg-[#1a1c22]/95 p-4 shadow-2xl shadow-black/70 backdrop-blur-md">
+            <div class="flex items-start gap-3">
+              <img src="/brand/telo-icon.svg" alt="Telo" class="mt-0.5 h-9 w-9 shrink-0 rounded-xl border border-[var(--border-strong)] bg-[#0b0c0e] p-1.5" />
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-xs font-semibold text-[var(--text-primary)]">Telo · ntfy</span>
+                  <span class="font-mono text-[10px] text-[var(--text-muted)]">agora</span>
+                </div>
+                <p class="mt-0.5 truncate text-sm font-medium text-[var(--text-primary)]">Monitor 27&quot; IPS 180Hz</p>
+                <div class="mt-1.5 flex items-center gap-2 font-mono text-[11px]">
+                  <span class="font-semibold text-[var(--accent-light)]">R$ 899,90</span>
+                  <span class="text-[var(--text-muted)] line-through">R$ 1.299</span>
+                  <span class="rounded bg-[var(--emerald)]/15 px-1.5 py-0.5 text-[10px] font-medium text-[var(--emerald)]">-31%</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Notification List (app style) -->
+      <section id="notificacoes" class="border-t border-[var(--border)]">
+        <div class="mx-auto max-w-6xl px-6 py-20 sm:px-10">
+          <div class="max-w-xl">
+            <p class="font-mono text-xs text-[var(--accent-light)]">Promoções capturadas</p>
+            <h2 class="mt-2 text-2xl font-bold tracking-tight text-[var(--text-primary)] sm:text-3xl" style="font-family: var(--font-display)">
+              Lista de notificações do painel
+            </h2>
+            <p class="mt-3 text-sm leading-relaxed text-[var(--text-secondary)] sm:text-base">
+              Cada mensagem que passa pelas suas regras aparece no histórico com canal, palavra-chave, preço e status do alerta.
+            </p>
+          </div>
+
+          <div class="mt-10 overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--bg-surface)]">
+            <div class="flex items-center justify-between border-b border-[var(--border)] px-5 py-3">
+              <span class="font-mono text-xs text-[var(--text-muted)]">promos.db · últimas capturas</span>
+              <span class="inline-flex items-center gap-1.5 font-mono text-[11px] text-[var(--emerald)]">
+                <span class="h-1.5 w-1.5 rounded-full bg-[var(--emerald)]"></span>
+                monitor online
+              </span>
+            </div>
+
+            <div class="divide-y divide-[var(--border)]">
+              {notifications.map((item) => (
+                <div class="flex flex-col justify-between gap-3 px-5 py-4 transition hover:bg-[var(--bg-surface-hover)] sm:flex-row sm:items-center">
+                  <div class="min-w-0">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <p class="truncate text-sm font-semibold text-[var(--text-primary)]">{item.title}</p>
+                      {item.discount && (
+                        <span class="rounded-md bg-[var(--emerald)]/15 px-1.5 py-0.5 font-mono text-[11px] font-medium text-[var(--emerald)]">
+                          {item.discount}
+                        </span>
+                      )}
+                    </div>
+                    <p class="mt-1 font-mono text-xs text-[var(--text-muted)]">
+                      {item.channel} · match: <span class="text-[var(--text-secondary)]">{item.keyword}</span> · {item.time}
+                    </p>
+                  </div>
+
+                  <div class="flex shrink-0 items-center gap-3">
+                    <div class="text-right font-mono">
+                      {item.oldPrice && (
+                        <p class="text-[11px] text-[var(--text-muted)] line-through">{item.oldPrice}</p>
+                      )}
+                      <p class="text-sm font-semibold text-[var(--text-primary)]">{item.price}</p>
+                    </div>
+                    {item.notified ? (
+                      <span class="rounded-full bg-[var(--accent-soft)] px-2.5 py-1 font-mono text-[11px] text-[var(--accent-light)]">
+                        ntfy enviado
+                      </span>
+                    ) : (
+                      <span class="rounded-full border border-[var(--border-strong)] px-2.5 py-1 font-mono text-[11px] text-[var(--text-muted)]">
+                        salvo
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Filter Cards (Keywords, OR / AND, Exclusions) -->
+      <section id="filtros" class="border-t border-[var(--border)]">
+        <div class="mx-auto max-w-6xl px-6 py-20 sm:px-10">
+          <div class="max-w-xl">
+            <p class="font-mono text-xs text-[var(--accent-light)]">Regras e Filtros</p>
+            <h2 class="mt-2 text-2xl font-bold tracking-tight text-[var(--text-primary)] sm:text-3xl" style="font-family: var(--font-display)">
+              Controle fino com OR, AND e exclusões
+            </h2>
+            <p class="mt-3 text-sm leading-relaxed text-[var(--text-secondary)] sm:text-base">
+              Combine palavras-chave, escolha se quer bater com qualquer termo (OR) ou com todos (AND) e bloqueie o que não interessa.
+            </p>
+          </div>
+
+          <div class="mt-10 grid gap-5 md:grid-cols-3">
+            {ruleCards.map((rule) => (
+              <div class={`flex flex-col rounded-2xl border p-5 transition ${rule.enabled ? 'border-[var(--border-strong)] bg-[var(--bg-surface)]' : 'border-[var(--border)] bg-[var(--bg-rail)] opacity-75'}`}>
+                <div class="flex items-start justify-between gap-3">
+                  <div>
+                    <h3 class="text-sm font-semibold text-[var(--text-primary)]">{rule.name}</h3>
+                    <p class="mt-0.5 font-mono text-[11px] text-[var(--text-muted)]">{rule.priceRange}</p>
+                  </div>
+                  <span
+                    class={`inline-flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 ${rule.enabled ? 'justify-end bg-[var(--accent)]' : 'justify-start bg-[var(--border-strong)]'}`}
+                    aria-label={rule.enabled ? 'regra ativa' : 'regra pausada'}
+                  >
+                    <span class="h-4 w-4 rounded-full bg-white"></span>
+                  </span>
+                </div>
+
+                <div class="mt-4 flex items-center gap-2">
+                  <span class={`rounded-md px-2 py-0.5 font-mono text-[11px] font-semibold ${rule.mode === 'AND' ? 'bg-[var(--accent-soft)] text-[var(--accent-light)]' : 'bg-[var(--telegram)]/15 text-[var(--telegram)]'}`}>
+                    {rule.mode}
+                  </span>
+                  <span class="text-xs text-[var(--text-secondary)]">{rule.modeDesc}</span>
+                </div>
+
+                <div class="mt-4">
+                  <p class="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">Palavras-chave</p>
+                  <div class="mt-2 flex flex-wrap gap-1.5">
+                    {rule.keywords.map((kw) => (
+                      <span class="rounded-md border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-2 py-0.5 font-mono text-[11px] text-[var(--text-primary)]">
+                        {kw}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                <div class="mt-4">
+                  <p class="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">Exclusões</p>
+                  <div class="mt-2 flex flex-wrap gap-1.5">
+                    {rule.excludes.map((ex) => (
+                      <span class="rounded-md border border-[var(--danger)]/30 bg-[var(--danger)]/10 px-2 py-0.5 font-mono text-[11px] text-[#f38b8e]">
+                        -{ex}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                <div class="mt-5 border-t border-[var(--border)] pt-3 font-mono text-[11px] text-[var(--text-muted)]">
+                  {rule.hits} matches registrados
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <!-- Features -->
+      <section id="recursos" class="border-t border-[var(--border)]">
+        <div class="mx-auto max-w-6xl px-6 py-20 sm:px-10">
+          <div class="max-w-xl">
+            <h2 class="text-2xl font-bold tracking-tight text-[var(--text-primary)] sm:text-3xl" style="font-family: var(--font-display)">
+              O que o Telo faz
+            </h2>
+            <p class="mt-3 text-sm leading-relaxed text-[var(--text-secondary)] sm:text-base">
+              Ele roda no seu computador ou servidor, usando o seu próprio banco local e a sua conta do Telegram.
+            </p>
+          </div>
+
+          <div class="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {features.map((item) => (
+              <div class="rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-5 transition hover:border-[var(--border-strong)]">
+                <h3 class="text-sm font-semibold text-[var(--text-primary)]">{item.title}</h3>
+                <p class="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">{item.description}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <!-- Install -->
+      <section id="instalar" class="border-t border-[var(--border)]">
+        <div class="mx-auto max-w-6xl px-6 py-20 sm:px-10">
+          <div class="grid gap-6 md:grid-cols-2">
+            <div class="rounded-2xl border border-[var(--border)] bg-[var(--bg-surface)] p-6">
+              <p class="font-mono text-xs text-[var(--accent-light)]">Windows Desktop</p>
+              <h3 class="mt-2 text-lg font-semibold text-[var(--text-primary)]">Instalador pronto</h3>
+              <p class="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">
+                Baixe o <code class="font-mono text-[var(--text-primary)]">Telo-Setup.exe</code>, conecte seu
+                <code class="font-mono text-[var(--text-primary)]">api_id</code> do Telegram e defina seu tópico no ntfy.
+              </p>
+              <a
+                href={downloadUrl}
+                class="mt-5 inline-flex items-center rounded-full bg-[var(--accent)] px-5 py-2.5 text-sm font-medium text-white transition hover:bg-[var(--accent-hover)]"
+              >
+                Baixar Telo-Setup.exe
+              </a>
+            </div>
+
+            <div class="rounded-2xl border border-[var(--border)] bg-[var(--bg-surface)] p-6">
+              <p class="font-mono text-xs text-[var(--accent-light)]">Docker Compose</p>
+              <h3 class="mt-2 text-lg font-semibold text-[var(--text-primary)]">Rodar no servidor</h3>
+              <p class="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">
+                Bom para deixar ligado 24/7 em casa ou numa VPS, salvando os dados em <code class="font-mono text-[var(--text-primary)]">./data</code>.
+              </p>
+              <pre class="mt-4 overflow-x-auto rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] p-3 font-mono text-xs text-[var(--text-secondary)]"><code>git clone {repoUrl}.git
+cd telo
+docker compose up -d --build</code></pre>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="border-t border-[var(--border)]">
+      <div class="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-6 py-8 text-xs text-[var(--text-muted)] sm:flex-row sm:px-10">
+        <div class="flex items-center gap-2">
+          <img src="/brand/telo-icon.svg" alt="Telo" class="h-4 w-4 opacity-80" />
+          <span>Telo · Monitor de promoções no Telegram</span>
+        </div>
+        <div class="flex items-center gap-4">
+          <a href={repoUrl} target="_blank" rel="noopener noreferrer" class="transition hover:text-[var(--text-primary)]">
+            Código-fonte
+          </a>
+          <a href={releasesUrl} target="_blank" rel="noopener noreferrer" class="transition hover:text-[var(--text-primary)]">
+            Releases
+          </a>
+        </div>
+      </div>
+    </footer>
+  </body>
+</html>

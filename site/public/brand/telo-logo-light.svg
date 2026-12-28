@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 64" fill="none">
+  <rect width="64" height="64" rx="16" fill="#0B0C0E"/>
+  <circle cx="32" cy="32" r="18" stroke="#F7F8F8" stroke-width="3"/>
+  <path d="M18 39L39 18" stroke="#5E6AD2" stroke-width="4" stroke-linecap="round"/>
+  <path d="M23 44L44 23" stroke="#5E6AD2" stroke-width="3" stroke-linecap="round" opacity="0.6"/>
+  <circle cx="43" cy="21" r="3" fill="#F7F8F8"/>
+  <text x="82" y="45" fill="#0B0C0E" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="38" font-weight="600" letter-spacing="-0.04em">Telo</text>
+</svg>
