@@ -32,4 +32,4 @@ output/
 data/
 
 # Planos locais (fora do repositório)
-docs/similarity-engine-plan.md
+docs/*.md

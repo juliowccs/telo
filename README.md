@@ -1,6 +1,10 @@
 <div align="center">
 
-# Telo
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="ui/public/brand/telo-logo-light.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="ui/public/brand/telo-logo-dark.svg" />
+  <img alt="Telo" src="ui/public/brand/telo-logo-light.svg" width="220" />
+</picture>
 
 **Monitor de promoções no Telegram em tempo real com alertas push via ntfy.sh**
 
@@ -44,10 +48,31 @@ Acompanhe canais, grupos e pastas do Telegram automaticamente, identifique ofert
 
 ---
 
-## ⚙️ Configuração
+## 🚀 Como usar (Usuário final)
 
-Clone o repositório, crie o ambiente virtual e instale as dependências:
+Você **não** precisa instalar Python, Node.js nem clonar o repositório para usar o Telo.
 
+### Opção 1: Instalador Windows (`.exe`)
+1. Baixe o `Telo-Setup.exe` mais recente em **[Releases](https://github.com/juliowccs/telo/releases)**.
+2. Execute o instalador e abra o **Telo**.
+3. Pela própria interface, preencha seu `TELEGRAM_API_ID`, `TELEGRAM_API_HASH` e `NTFY_TOPIC` e faça o login na sua conta do Telegram (código + senha 2FA, se houver).
+4. Seus dados (`.env`, `promos.db`, `rules.json`, sessão e logs) ficam salvos automaticamente em `%APPDATA%\Telo`.
+
+### Opção 2: Docker (self-hosted)
+```bash
+git clone https://github.com/juliowccs/telo.git
+cd telo
+docker compose up -d --build
+```
+O painel sobe na porta `8000` e persiste os dados em `./data` (mapeado para `/data` via `TELO_DATA_DIR`).
+
+---
+
+## 🛠️ Desenvolvimento (Código-fonte)
+
+Siga os passos abaixo apenas se quiser rodar pelo código, contribuir ou gerar o executável.
+
+### 1. Instalar dependências
 ```bash
 git clone https://github.com/juliowccs/telo.git
 cd telo
@@ -59,14 +84,43 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
-Crie o arquivo `.env` a partir do exemplo:
-
+### 2. Configurar o `.env`
 ```bash
 copy .env.example .env  # Windows
 # cp .env.example .env  # Linux/macOS
 ```
 
-Preencha as variáveis de ambiente:
+> **Primeiro login:** pela interface do **Telo** (`desktop.py` / `server.py`), é possível autenticar sua conta do Telegram diretamente pela UI (envio de código + senha 2FA). Se preferir usar o **terminal**, faça o login inicial antes:
+> ```bash
+> python monitor.py --test
+> ```
+> Depois disso, a sessão fica salva em `monitor_session.session`.
+
+### 3. Executar em modo dev
+
+**App Desktop (WebView2):**
+```bash
+cd ui && npm ci && npm run build && cd ..
+python desktop.py
+```
+
+**Servidor Web (local):**
+```bash
+cd ui && npm ci && npm run build && cd ..
+python server.py
+```
+Por padrão, o servidor sobe na porta `8000` (configurável via `TELO_PORT`).
+
+**Terminal (CLI):**
+```bash
+python monitor.py
+```
+
+---
+
+## ⚙️ Referência de variáveis de ambiente
+
+No app `.exe` essas configurações são feitas pela interface. Em modo dev, Docker ou CLI, use o `.env`:
 
 | Variável | Obrigatória | Padrão | Descrição |
 | :--- | :---: | :--- | :--- |
@@ -80,43 +134,6 @@ Preencha as variáveis de ambiente:
 | `TELO_HOST` | Não | `0.0.0.0` | Endereço de bind do servidor web (`server.py`). |
 | `TELO_PORT` | Não | `8000` | Porta HTTP do servidor web (`server.py`). |
 | `TELO_DATA_DIR` | Não | *(auto)* | Diretório dos dados (`.env`, `promos.db`, `rules.json`, sessão e logs). No app empacotado usa `%APPDATA%\Telo`; em dev usa a raiz do projeto. |
-
----
-
-## 🚀 Como executar
-
-> **Primeiro login:** pela interface do **Telo** (`desktop.py` / `server.py`), é possível autenticar sua conta do Telegram diretamente pela UI (envio de código + senha 2FA). Se preferir usar o **terminal**, faça o login inicial antes:
-> ```bash
-> python monitor.py --test
-> ```
-> Depois disso, a sessão fica salva em `monitor_session.session`.
-
-### App Desktop (Telo — WebView2)
-```bash
-# Compile a interface web primeiro
-cd ui && npm ci && npm run build && cd ..
-
-# Inicie a janela desktop
-python desktop.py
-```
-
-### Servidor Web (local)
-```bash
-cd ui && npm ci && npm run build && cd ..
-python server.py
-```
-Por padrão, o servidor sobe na porta `8000` (configurável via `TELO_PORT`).
-
-### Docker / Docker Compose
-```bash
-docker compose up -d --build
-```
-O container expõe a porta `8000` e persiste os dados em `./data` (mapeado para `/data` via `TELO_DATA_DIR`).
-
-### Terminal (CLI)
-```bash
-python monitor.py
-```
 
 ---
 
