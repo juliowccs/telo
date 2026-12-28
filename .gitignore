@@ -1,0 +1,18 @@
+# Ambiente e credenciais
+.env
+*.session
+*.session-journal
+
+# Banco de dados e logs locais
+*.db
+*.log
+
+# Python / venv
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Arquivos temporários / compactados
+*.rar
+*.zip
