@@ -1,0 +1,16 @@
+.git
+.env
+venv
+__pycache__
+*.pyc
+*.db
+*.session
+*.session-journal
+*.log
+*.rar
+build
+dist
+output
+ui/node_modules
+ui/dist
+data

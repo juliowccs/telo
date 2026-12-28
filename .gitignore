@@ -21,5 +21,12 @@ venv/
 ui/node_modules/
 ui/dist/
 
+# Build / Empacotamento
+build/
+dist/
+output/
+*.spec
+data/
+
 # Planos locais (fora do repositório)
 docs/similarity-engine-plan.md

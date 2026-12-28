@@ -1,0 +1,13 @@
+services:
+  telo:
+    build: .
+    image: telo:latest
+    container_name: telo
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      TELO_DATA_DIR: /data
+      TELO_PORT: "8000"
+    volumes:
+      - ./data:/data

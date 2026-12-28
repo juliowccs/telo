@@ -13,6 +13,7 @@ from telethon import TelegramClient, events, utils
 from telethon.tl.functions.messages import GetDialogFiltersRequest
 
 import database
+import paths
 
 # Configuração de logs limpos no terminal
 logging.basicConfig(
@@ -27,7 +28,7 @@ URL_REGEX = re.compile(r"https?://[^\s<>\"'\]]+", re.IGNORECASE)
 
 
 def load_config() -> dict:
-    load_dotenv()
+    load_dotenv(dotenv_path=paths.ENV_FILE, override=True)
 
     api_id = os.getenv("TELEGRAM_API_ID", "").strip()
     api_hash = os.getenv("TELEGRAM_API_HASH", "").strip()
@@ -133,7 +134,7 @@ async def run_monitor(
     dedup_cache: dict[str, float] = {}
 
     while not (stop_event and stop_event.is_set()):
-        client = TelegramClient("monitor_session", config["api_id"], config["api_hash"])
+        client = TelegramClient(str(paths.SESSION_PATH), config["api_id"], config["api_hash"])
         try:
             if on_status:
                 on_status("Conectando...")
@@ -262,7 +263,7 @@ async def run_self_test() -> None:
     config = load_config()
     logger.info("Iniciando teste de conexão com o Telegram e envio no ntfy...")
 
-    client = TelegramClient("monitor_session", config["api_id"], config["api_hash"])
+    client = TelegramClient(str(paths.SESSION_PATH), config["api_id"], config["api_hash"])
     try:
         await client.start()
         me = await client.get_me()

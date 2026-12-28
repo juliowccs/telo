@@ -15,10 +15,11 @@ from PIL import Image, ImageDraw
 
 import database
 import monitor
+import paths
 
-BASE_DIR = Path(__file__).resolve().parent
-ENV_FILE = BASE_DIR / ".env"
-LOG_FILE = BASE_DIR / "monitor.log"
+BASE_DIR = paths.DATA_DIR
+ENV_FILE = paths.ENV_FILE
+LOG_FILE = paths.LOG_FILE
 os.chdir(BASE_DIR)
 
 ctk.set_appearance_mode("dark")
@@ -51,12 +52,12 @@ def format_brl(value: Optional[float]) -> str:
     return f"R$ {value:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
-class PromoMonitorApp(ctk.CTk):
+class TeloApp(ctk.CTk):
     def __init__(self) -> None:
         super().__init__()
         database.init_db()
 
-        self.title("Telegram Promo Monitor")
+        self.title("Telo")
         self.geometry("1080x680")
         self.minsize(900, 560)
         self.protocol("WM_DELETE_WINDOW", self.hide_to_tray)
@@ -83,7 +84,7 @@ class PromoMonitorApp(ctk.CTk):
 
         # Tray icon
         self.tray_icon = pystray.Icon(
-            "telegram-promo-monitor",
+            "telo",
             create_tray_icon("#6b7280"),
             "Monitor de Promoções (Parado)",
             menu=pystray.Menu(
@@ -117,7 +118,7 @@ class PromoMonitorApp(ctk.CTk):
 
         ctk.CTkLabel(
             sidebar,
-            text="Promo Monitor",
+            text="Telo",
             font=ctk.CTkFont(size=20, weight="bold"),
         ).grid(row=0, column=0, padx=20, pady=(24, 6), sticky="w")
 
@@ -729,5 +730,5 @@ class PromoMonitorApp(ctk.CTk):
 
 
 if __name__ == "__main__":
-    app = PromoMonitorApp()
+    app = TeloApp()
     app.mainloop()

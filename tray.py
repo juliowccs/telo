@@ -39,7 +39,7 @@ class TrayApp:
         self.stop_event: asyncio.Event | None = None
         self.status = "Iniciando..."
         self.icon = pystray.Icon(
-            "telegram-promo-monitor",
+            "telo",
             create_icon("#f59e0b"),
             "Monitor de Promoções (Iniciando)",
             menu=pystray.Menu(

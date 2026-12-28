@@ -4,9 +4,10 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
+import paths
 import similarity
 
-DB_PATH = Path(__file__).resolve().parent / "promos.db"
+DB_PATH = paths.DB_PATH
 
 PRICE_REGEX = re.compile(r"R\$\s*(\d{1,3}(?:\.\d{3})*(?:,\d{2})?|\d+(?:[.,]\d{2})?)", re.IGNORECASE)
 COUPON_REGEX = re.compile(r"(?:cupom|coupon)\s*[:\-]?\s*\n?\s*([A-Z0-9_-]{3,30})", re.IGNORECASE)
