@@ -59,5 +59,5 @@ docker compose up -d --build
 - [x] Adicionar endpoint `POST /api/backup/import` no `server.py`.
 - [ ] Conectar a UI Vite (`ui/`) aos endpoints `/api/*`.
 - [x] Definir entrypoint do executável Windows: janela nativa **WebView2** (`desktop.py` com `pywebview` abrindo `http://127.0.0.1:<port>`).
-- [ ] Adicionar ícone `.ico` ao PyInstaller e ao `installer.iss`.
+- [x] Adicionar ícone `.ico` ao PyInstaller e ao `installer.iss`.
 - [x] Garantir `build/`, `dist/`, `output/`, `*.spec` e `data/` no `.gitignore`.

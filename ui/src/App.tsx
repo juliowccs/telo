@@ -33,14 +33,22 @@ import { ProductDetailView } from './components/ProductDetailView'
 import { RuleGroupModal } from './components/RuleGroupModal'
 import { Toggle } from './components/Toggle'
 import {
-  INITIAL_LOGS,
-  INITIAL_PROMOS,
-  INITIAL_RULES,
-  INITIAL_SETTINGS,
   discountPercent,
   formatBRL,
 } from './mockData'
 import type { AppSettings, LogEntry, NavTab, PromoItem, RuleGroup } from './types'
+
+const EMPTY_SETTINGS: AppSettings = {
+  apiId: '',
+  apiHash: '',
+  ntfyTopic: '',
+  ntfyServer: 'https://ntfy.sh',
+  telegramFolder: '',
+  allowedChats: '',
+  checkIntervalSec: 15,
+  autoStart: false,
+  minimizeToTray: true,
+}
 
 const NAV_ITEMS: { id: NavTab; label: string; icon: typeof Home }[] = [
   { id: 'dashboard', label: 'Início', icon: Home },
@@ -78,13 +86,13 @@ export default function App() {
   const [palette, setPalette] = useState<PaletteId>(getInitialPalette)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [tab, setTab] = useState<NavTab>('dashboard')
-  const [running, setRunning] = useState(true)
+  const [running, setRunning] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
 
-  const [promos] = useState<PromoItem[]>(INITIAL_PROMOS)
-  const [rules, setRules] = useState<RuleGroup[]>(INITIAL_RULES)
-  const [logs, setLogs] = useState<LogEntry[]>(INITIAL_LOGS)
-  const [settings, setSettings] = useState<AppSettings>(INITIAL_SETTINGS)
+  const [promos, setPromos] = useState<PromoItem[]>([])
+  const [rules, setRules] = useState<RuleGroup[]>([])
+  const [logs, setLogs] = useState<LogEntry[]>([])
+  const [settings, setSettings] = useState<AppSettings>(EMPTY_SETTINGS)
 
   // Filters
   const [promoFilter, setPromoFilter] = useState<string>('all')
@@ -120,25 +128,110 @@ export default function App() {
     localStorage.setItem('tpm-palette', palette)
   }, [palette])
 
+  useEffect(() => {
+    let active = true
+    async function loadInitialData() {
+      try {
+        const [statusRes, promosRes, configRes] = await Promise.all([
+          fetch('/api/status'),
+          fetch('/api/promos?limit=100'),
+          fetch('/api/config'),
+        ])
+        if (!active) return
+        if (statusRes.ok) {
+          const status = await statusRes.json()
+          setRunning(Boolean(status.monitor_running))
+        }
+        if (promosRes.ok) {
+          const rows = await promosRes.json()
+          const todayStr = new Date().toISOString().slice(0, 10)
+          const mapped: PromoItem[] = (Array.isArray(rows) ? rows : []).map((row) => {
+            const rawText = String(row.text ?? '')
+            const firstLine = rawText.split('\n')[0]?.trim() || 'Promoção'
+            const createdAt = String(row.created_at ?? '')
+            const isToday = createdAt.startsWith(todayStr)
+            return {
+              id: Number(row.id),
+              title: firstLine.slice(0, 120),
+              channel: String(row.chat_title ?? ''),
+              price: row.price != null ? Number(row.price) : null,
+              oldPrice: null,
+              keyword: String(row.matched_keywords ?? '').split(',')[0]?.trim() || '',
+              url: String(row.url ?? ''),
+              timestamp: createdAt,
+              isToday,
+              notified: true,
+            }
+          })
+          setPromos(mapped)
+        }
+        if (configRes.ok) {
+          const cfg = await configRes.json()
+          setSettings((prev) => ({
+            ...prev,
+            apiId: cfg.TELEGRAM_API_ID ?? '',
+            apiHash: cfg.TELEGRAM_API_HASH ?? '',
+            ntfyTopic: cfg.NTFY_TOPIC ?? '',
+            telegramFolder: cfg.TELEGRAM_FOLDER ?? '',
+            allowedChats: cfg.ALLOWED_CHATS ?? '',
+          }))
+        }
+      } catch {
+        // Ignore fetch errors in standalone UI dev mode
+      }
+    }
+    loadInitialData()
+    return () => {
+      active = false
+    }
+  }, [])
+
   function notify(msg: string) {
     setToast(msg)
     window.setTimeout(() => setToast(null), 2600)
   }
 
-  function toggleMonitor() {
+  async function toggleMonitor() {
     const next = !running
-    setRunning(next)
-    const time = new Date().toLocaleTimeString('pt-BR')
-    setLogs((prev) => [
-      {
-        id: Date.now(),
-        time,
-        level: 'INFO',
-        message: next ? 'Monitor iniciado pelo painel.' : 'Monitor pausado pelo usuário.',
-      },
-      ...prev,
-    ])
-    notify(next ? 'Monitor iniciado' : 'Monitor parado')
+    try {
+      const endpoint = next ? '/api/monitor/start' : '/api/monitor/stop'
+      const res = await fetch(endpoint, { method: 'POST' })
+      if (!res.ok) throw new Error('Falha ao alterar estado do monitor')
+      setRunning(next)
+      const time = new Date().toLocaleTimeString('pt-BR')
+      setLogs((prev) => [
+        {
+          id: Date.now(),
+          time,
+          level: 'INFO',
+          message: next ? 'Monitor iniciado pelo painel.' : 'Monitor pausado pelo usuário.',
+        },
+        ...prev,
+      ])
+      notify(next ? 'Monitor iniciado' : 'Monitor parado')
+    } catch {
+      notify('Erro ao comunicar com o backend')
+    }
+  }
+
+  async function saveSettings() {
+    try {
+      const res = await fetch('/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          TELEGRAM_API_ID: settings.apiId,
+          TELEGRAM_API_HASH: settings.apiHash,
+          NTFY_TOPIC: settings.ntfyTopic,
+          TELEGRAM_FOLDER: settings.telegramFolder,
+          ALLOWED_CHATS: settings.allowedChats,
+        }),
+      })
+      if (!res.ok) throw new Error('Falha ao salvar')
+      notify('Configurações salvas')
+    } catch {
+      notify('Erro ao salvar configurações')
+    }
   }
 
   function testNtfy() {
@@ -1092,7 +1185,7 @@ export default function App() {
                 <div className="flex justify-end">
                   <button
                     type="button"
-                    onClick={() => notify('Configurações salvas (modo preview)')}
+                    onClick={saveSettings}
                     className="cursor-pointer rounded-lg bg-[var(--accent)] px-4 py-2 text-sm font-medium text-white shadow-sm transition-colors hover:bg-[var(--accent-hover)]"
                   >
                     Salvar alterações

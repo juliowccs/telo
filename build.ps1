@@ -14,7 +14,7 @@ try {
 }
 
 Write-Host "==> Build PyInstaller (Telo.exe)..." -ForegroundColor Cyan
-pyinstaller --noconfirm --noconsole --onedir --name Telo --add-data "ui\dist;ui\dist" desktop.py
+pyinstaller --noconfirm --noconsole --onedir --name Telo --icon=assets\telo.ico --add-data "ui\dist;ui\dist" desktop.py
 
 Write-Host "==> Build Inno Setup (output/Telo-Setup.exe)..." -ForegroundColor Cyan
 if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) {
