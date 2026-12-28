@@ -31,7 +31,7 @@ jobs:
         run: python -m py_compile paths.py database.py monitor.py backup.py updater.py server.py desktop.py
 
       - name: Run pytest
-        run: pytest -v
+        run: python -m pytest -v
 
       - name: Build Vite UI
         working-directory: ui
