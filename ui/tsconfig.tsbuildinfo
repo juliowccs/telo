@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/main.tsx","./src/mockdata.ts","./src/types.ts","./src/components/currencyinput.tsx","./src/components/onboardingmodal.tsx","./src/components/pillfilter.tsx","./src/components/productdetailview.tsx","./src/components/rulegroupmodal.tsx","./src/components/toggle.tsx"],"version":"5.9.3"}

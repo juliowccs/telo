@@ -16,3 +16,10 @@ venv/
 # Arquivos temporários / compactados
 *.rar
 *.zip
+
+# Frontend (Vite)
+ui/node_modules/
+ui/dist/
+
+# Planos locais (fora do repositório)
+docs/similarity-engine-plan.md
