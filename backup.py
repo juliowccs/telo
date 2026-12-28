@@ -71,3 +71,24 @@ def import_backup(zip_path: Path) -> list[str]:
                 restored.append(member)
 
     return restored
+
+
+def maybe_auto_backup_on_version_change() -> Optional[Path]:
+    """Create a safety backup in DATA_DIR/backups when APP_VERSION changes."""
+    marker = paths.DATA_DIR / ".last_version"
+    prev = marker.read_text(encoding="utf-8").strip() if marker.exists() else ""
+    curr = paths.APP_VERSION
+    if prev == curr:
+        return None
+
+    backup_path: Optional[Path] = None
+    has_data = any(file_path.exists() for _, file_path in BACKUP_FILES)
+    if prev and has_data:
+        safe_prev = prev.replace("/", "_").replace("\\", "_")
+        safe_curr = curr.replace("/", "_").replace("\\", "_")
+        dest = paths.DATA_DIR / "backups" / f"telo-pre-{safe_prev}-to-{safe_curr}.zip"
+        backup_path = export_backup(dest)
+
+    paths.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    marker.write_text(curr, encoding="utf-8")
+    return backup_path

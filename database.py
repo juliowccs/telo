@@ -8,6 +8,7 @@ import paths
 import similarity
 
 DB_PATH = paths.DB_PATH
+SCHEMA_VERSION = 1
 
 PRICE_REGEX = re.compile(r"R\$\s*(\d{1,3}(?:\.\d{3})*(?:,\d{2})?|\d+(?:[.,]\d{2})?)", re.IGNORECASE)
 COUPON_REGEX = re.compile(r"(?:cupom|coupon)\s*[:\-]?\s*\n?\s*([A-Z0-9_-]{3,30})", re.IGNORECASE)
@@ -61,7 +62,17 @@ def init_db() -> None:
             conn.execute("ALTER TABLE promos ADD COLUMN product_id INTEGER REFERENCES products(id)")
         if "similarity_score" not in cols:
             conn.execute("ALTER TABLE promos ADD COLUMN similarity_score REAL")
+        current_version = conn.execute("PRAGMA user_version").fetchone()[0]
+        if current_version < SCHEMA_VERSION:
+            conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         conn.commit()
+
+
+def delete_promo(promo_id: int) -> bool:
+    with get_connection() as conn:
+        cur = conn.execute("DELETE FROM promos WHERE id = ?", (promo_id,))
+        conn.commit()
+        return cur.rowcount > 0
 
 
 def extract_price(text: str) -> Optional[float]:

@@ -60,6 +60,10 @@ class MemoryLogHandler(logging.Handler):
         with self._lock:
             return list(reversed(self._entries))
 
+    def clear(self) -> None:
+        with self._lock:
+            self._entries.clear()
+
 
 memory_log_handler = MemoryLogHandler()
 logging.getLogger("monitor-promos").addHandler(memory_log_handler)
@@ -651,11 +655,48 @@ class TeloHandler(SimpleHTTPRequestHandler):
                 self._send_json({"error": str(exc)}, 502)
             return
 
+        if path == "/api/logs/clear":
+            memory_log_handler.clear()
+            self._send_json({"ok": True})
+            return
+
+        if path == "/api/data-dir/open":
+            try:
+                paths.DATA_DIR.mkdir(parents=True, exist_ok=True)
+                if sys.platform == "win32":
+                    os.startfile(str(paths.DATA_DIR))  # type: ignore[attr-defined]
+                else:
+                    import subprocess
+
+                    cmd = "open" if sys.platform == "darwin" else "xdg-open"
+                    subprocess.Popen([cmd, str(paths.DATA_DIR)])
+                self._send_json({"ok": True, "data_dir": str(paths.DATA_DIR)})
+            except Exception as exc:
+                self._send_json({"error": str(exc)}, 500)
+            return
+
+        self._send_json({"error": "Not found"}, 404)
+
+    def do_DELETE(self) -> None:
+        parsed = urlparse(self.path)
+        path = parsed.path
+        if path.startswith("/api/promos/"):
+            raw_id = path.removeprefix("/api/promos/").strip()
+            if not raw_id.isdigit():
+                self._send_json({"error": "ID inválido"}, 400)
+                return
+            deleted = database.delete_promo(int(raw_id))
+            if not deleted:
+                self._send_json({"error": "Promoção não encontrada"}, 404)
+                return
+            self._send_json({"ok": True})
+            return
         self._send_json({"error": "Not found"}, 404)
 
 
 def create_server(host: str = HOST, port: int = PORT) -> ThreadingHTTPServer:
     database.init_db()
+    backup.maybe_auto_backup_on_version_change()
     mimetypes.add_type("application/javascript", ".js")
     return ThreadingHTTPServer((host, port), TeloHandler)
 

@@ -93,6 +93,7 @@ export default function App() {
 
   // Filters
   const [promoFilter, setPromoFilter] = useState<string>('all')
+  const [promoChannelFilter, setPromoChannelFilter] = useState<string>('all')
   const [promoSearch, setPromoSearch] = useState('')
   const [showPromoFilters, setShowPromoFilters] = useState(false)
   const [promoDateFilter, setPromoDateFilter] = useState<'all' | 'today'>('all')
@@ -516,6 +517,7 @@ export default function App() {
       if (promoFilter !== 'all' && promoFilter !== 'today' && promoFilter !== 'discount') {
         if (p.keyword.toLowerCase() !== promoFilter.toLowerCase()) return false
       }
+      if (promoChannelFilter !== 'all' && p.channel !== promoChannelFilter) return false
       if (promoDateFilter === 'today' && !p.isToday) return false
       const pct = discountPercent(p.price, p.oldPrice) ?? 0
       if (promoMinDiscount > 0 && pct < promoMinDiscount) return false
@@ -524,7 +526,7 @@ export default function App() {
       if (q && !`${p.title} ${p.channel} ${p.keyword}`.toLowerCase().includes(q)) return false
       return true
     })
-  }, [promos, promoFilter, promoSearch, promoDateFilter, promoMinDiscount, promoMinPrice, promoMaxPrice])
+  }, [promos, promoFilter, promoChannelFilter, promoSearch, promoDateFilter, promoMinDiscount, promoMinPrice, promoMaxPrice])
 
   const filteredRules = useMemo(() => {
     return rules.filter((r) => {
@@ -870,13 +872,29 @@ export default function App() {
                       { value: 'all', label: 'Todos', count: promos.length },
                       { value: 'today', label: 'Hoje', count: promosToday },
                       { value: 'discount', label: 'Com desconto' },
-                      { value: 'SSD', label: 'SSD' },
-                      { value: 'Monitor', label: 'Monitor' },
-                      { value: 'RTX', label: 'RTX' },
+                      ...Array.from(
+                        new Set(promos.map((p) => p.keyword.trim()).filter(Boolean)),
+                      )
+                        .slice(0, 6)
+                        .map((kw) => ({ value: kw, label: kw })),
                     ]}
                   />
 
                   <div className="flex items-center gap-2">
+                    <select
+                      value={promoChannelFilter}
+                      onChange={(e) => setPromoChannelFilter(e.target.value)}
+                      className="h-9 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-2.5 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+                    >
+                      <option value="all">Todos os canais</option>
+                      {Array.from(
+                        new Set(promos.map((p) => p.channel.trim()).filter(Boolean)),
+                      ).map((ch) => (
+                        <option key={ch} value={ch}>
+                          {ch}
+                        </option>
+                      ))}
+                    </select>
                     <div className="relative w-full sm:w-64">
                       <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
                       <input
@@ -1025,6 +1043,24 @@ export default function App() {
                             Abrir
                             <ExternalLink className="h-3.5 w-3.5" />
                           </a>
+                          <button
+                            type="button"
+                            title="Excluir promoção"
+                            onClick={async (e) => {
+                              e.stopPropagation()
+                              try {
+                                const res = await fetch(`/api/promos/${p.id}`, { method: 'DELETE' })
+                                if (!res.ok) throw new Error()
+                                setPromos((prev) => prev.filter((item) => item.id !== p.id))
+                                notify('Promoção excluída')
+                              } catch {
+                                notify('Erro ao excluir promoção')
+                              }
+                            }}
+                            className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)] text-[var(--text-muted)] transition-colors hover:border-red-500/40 hover:text-red-500"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
                         </div>
                       </div>
                     )
@@ -1206,7 +1242,15 @@ export default function App() {
                   </div>
                   <button
                     type="button"
-                    onClick={() => setLogs([])}
+                    onClick={async () => {
+                      try {
+                        await fetch('/api/logs/clear', { method: 'POST' })
+                      } catch {
+                        // ignore
+                      }
+                      setLogs([])
+                      notify('Logs limpos')
+                    }}
                     className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-1.5 text-sm font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
                   >
                     <Trash2 className="h-4 w-4" />
@@ -1543,6 +1587,21 @@ export default function App() {
                       className="h-9 cursor-pointer rounded-lg border border-[var(--border)] bg-[var(--bg-elevated)] px-3.5 text-sm font-medium transition-colors hover:border-[var(--accent)]"
                     >
                       Verificar atualização
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          const res = await fetch('/api/data-dir/open', { method: 'POST' })
+                          if (!res.ok) throw new Error()
+                          notify('Pasta de dados aberta')
+                        } catch {
+                          notify('Erro ao abrir pasta de dados')
+                        }
+                      }}
+                      className="h-9 cursor-pointer rounded-lg border border-[var(--border)] bg-[var(--bg-elevated)] px-3.5 text-sm font-medium transition-colors hover:border-[var(--accent)]"
+                    >
+                      Abrir pasta de dados
                     </button>
                   </div>
                   {updateMsg && (
