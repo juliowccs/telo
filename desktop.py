@@ -81,7 +81,10 @@ def main() -> None:
         except Exception:
             pass
 
-    httpd = server.create_server("127.0.0.1", 0)
+    try:
+        httpd = server.create_server("127.0.0.1", 18765)
+    except OSError:
+        httpd = server.create_server("127.0.0.1", 0)
     port = httpd.server_port
 
     http_thread = threading.Thread(target=httpd.serve_forever, daemon=True)
@@ -139,7 +142,13 @@ def main() -> None:
     tray_thread.start()
 
     try:
-        webview.start(gui="edgechromium")
+        webview_storage = paths.DATA_DIR / "webview"
+        webview_storage.mkdir(parents=True, exist_ok=True)
+        webview.start(
+            gui="edgechromium",
+            private_mode=False,
+            storage_path=str(webview_storage),
+        )
     finally:
         quitting = True
         try:
