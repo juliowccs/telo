@@ -72,6 +72,35 @@ def _apply_win32_window_icon(title: str, ico_path: Path) -> None:
         time.sleep(0.15)
 
 
+def _acquire_single_instance_lock() -> tuple[bool, int | None]:
+    """Ensure only one Telo desktop instance runs on Windows."""
+    if sys.platform != "win32":
+        return True, None
+    kernel32 = ctypes.windll.kernel32
+    error_already_exists = 183
+    mutex = kernel32.CreateMutexW(None, False, "Local\\TeloDesktopApp")
+    if not mutex:
+        return True, None
+    if kernel32.GetLastError() == error_already_exists:
+        kernel32.CloseHandle(mutex)
+        return False, None
+    return True, mutex
+
+
+def _focus_existing_window(title: str) -> None:
+    if sys.platform != "win32":
+        return
+    user32 = ctypes.windll.user32
+    sw_show = 5
+    sw_restore = 9
+    hwnd = user32.FindWindowW(None, title)
+    if not hwnd:
+        return
+    user32.ShowWindow(hwnd, sw_show)
+    user32.ShowWindow(hwnd, sw_restore)
+    user32.SetForegroundWindow(hwnd)
+
+
 def main() -> None:
     if sys.platform == "win32":
         try:
@@ -80,6 +109,11 @@ def main() -> None:
             )
         except Exception:
             pass
+
+    acquired, instance_mutex = _acquire_single_instance_lock()
+    if not acquired:
+        _focus_existing_window("Telo")
+        return
 
     try:
         httpd = server.create_server("127.0.0.1", 18765)
@@ -158,6 +192,11 @@ def main() -> None:
         server.monitor_controller.stop()
         httpd.shutdown()
         httpd.server_close()
+        if instance_mutex is not None and sys.platform == "win32":
+            try:
+                ctypes.windll.kernel32.CloseHandle(instance_mutex)
+            except Exception:
+                pass
 
 
 if __name__ == "__main__":
