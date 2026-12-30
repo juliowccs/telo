@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 
 APP_NAME = "Telo"
-APP_VERSION = os.getenv("TELO_VERSION", "0.1.3")
+APP_VERSION = os.getenv("TELO_VERSION", "0.1.4")
 
 
 def get_data_dir() -> Path:
